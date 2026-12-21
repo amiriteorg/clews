@@ -25,7 +25,9 @@ export const fits = (year, node) => node.year === null || node.end === null || y
 export function index(graph) {
   /** @type {Index} */
   const ix = { ...graph, out: graph.nodes.map(() => []), in: graph.nodes.map(() => []) }
-  graph.edges.forEach((e, i) => { ix.out[e.from]?.push(i); ix.in[e.to]?.push(i) })
+  // Nothing can bring about what was already over. A handful of links say so, mostly because one of the dates is wrong.
+  const late = (/** @type {Edge} */ e) => { const a = graph.nodes[e.from]?.year ?? null, b = graph.nodes[e.to]?.end ?? null; return a !== null && b !== null && a > b }
+  graph.edges.forEach((e, i) => { if (late(e)) return; ix.out[e.from]?.push(i); ix.in[e.to]?.push(i) })
   return ix
 }
 

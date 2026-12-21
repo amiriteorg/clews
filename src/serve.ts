@@ -103,12 +103,12 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
 <meta property="og:image" content="${plain(picture)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">`
 
-  function card(res: ServerResponse, parts: string[]) {
+  async function card(req: IncomingMessage, res: ServerResponse, parts: string[]) {
     const key = parts.join('/'), found = cards.has(key) ? null : lookup(parts)
     if (!cards.has(key)) {
       if (!found) return send(res, 404, 'text/plain', 'Not found')
       if (cards.size >= 300) cards.delete(cards.keys().next().value!)
-      cards.set(key, cardPng(found.headline, found.path && stops(ix, found.path)))
+      cards.set(key, await inTurn(req, () => cardPng(found.headline, found.path && stops(ix, found.path))))
     }
     send(res, 200, 'image/png', cards.get(key)!, { 'Cache-Control': 'public, max-age=3600' })
   }
@@ -127,12 +127,29 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
   /** Only our own page may ask: a search takes real work, and a check costs the operator money. */
   async function asked(req: IncomingMessage): Promise<any> {
     if (!/^application\/json/.test(req.headers['content-type'] ?? '') || !['same-origin', undefined].includes(req.headers['sec-fetch-site'] as string)) throw new Refusal(403, 'Refused.')
-    let body = ''
+    let body = ''; req.setEncoding('utf8') // or a letter cut in two by the network would be lost
     for await (const part of req) { body += part; if (body.length > 60_000) throw new Refusal(413, 'Too long.') }
     try { return JSON.parse(body) ?? {} } catch { throw new Refusal(400, 'Not JSON.') }
   }
 
-  /** Take from today's allowance, or refuse. Answers that are already known cost nothing. */
+  /**
+   * A search takes a tenth of a second of the only thread there is. So searches stand in line, with everybody's pages let through
+   * between them, and a visitor who has kept the line busy for long has to wait. `busy` empties by itself, 0.15 s for every second.
+   */
+  let line: Promise<unknown> = Promise.resolve()
+  const busy = new Map<string, { ms: number; at: number; waiting: number }>(), left = (b: { ms: number; at: number }) => Math.max(0, b.ms - (performance.now() - b.at) * .15)
+  function inTurn<T>(req: IncomingMessage, work: () => T): Promise<T> {
+    const who = visitor(req), b = busy.get(who) ?? { ms: 0, at: 0, waiting: 0 }
+    b.ms = left(b); b.at = performance.now()
+    if (b.ms > 5000 || b.waiting >= 12) throw new Refusal(429, 'That is a lot of searching at once. Wait a moment and try again.')
+    if (busy.size > 5000) for (const [k, v] of busy) if (!v.waiting && !left(v)) busy.delete(k)
+    busy.set(who, b); b.waiting++
+    const mine = line.then(() => new Promise(r => setImmediate(r))).then(() => { const t = performance.now(); try { return work() } finally { b.ms += performance.now() - t; b.waiting-- } })
+    line = mine.catch(() => {})
+    return mine
+  }
+
+  /** Take from today's allowance, or refuse. Answers that are already known cost nothing. What comes back gives it back, for when the model didn't answer. */
   function spend(req: IncomingMessage, work: number) {
     const who = visitor(req), today = new Date().toISOString().slice(0, 10)
     if (day !== today) { day = today; used = 0; perVisitor.clear() }
@@ -140,13 +157,19 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     if (work && used + work > checksPerDay) throw new Refusal(429, 'Clews has checked all it can today.')
     if (work && theirs + work > checksPerVisitor) throw new Refusal(429, 'You have used today’s free checks.')
     used += work; perVisitor.set(who, theirs + work)
+    return () => { if (day === today) { used -= work; perVisitor.set(who, (perVisitor.get(who) ?? work) - work) } }
   }
   /** The graph everyone loads catches up with new finds a little later, once for many checks. */
-  const catchUp = () => { if (stale) clearTimeout(stale); stale = null; save(kept); setGraph(withExtra(base, kept, {})) }
+  const catchUp = () => {
+    if (stale) clearTimeout(stale); stale = null
+    if (kept.links.length !== laid) { laid = kept.links.length; setGraph(withExtra(base, kept, {})) }
+    try { save(kept) } catch (e) { console.error('Could not save what was found.', e) } // it is still in memory, and is written with the next find
+  }
+  let laid = kept.links.length
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     if (!trails) throw new Refusal(503, 'This server has no leads to follow.')
-    if (url.pathname === '/api/find' && req.method === 'GET') return json(res, trails.find((url.searchParams.get('q') ?? '').slice(0, 100)))
+    if (url.pathname === '/api/find' && req.method === 'GET') return json(res, await inTurn(req, () => trails.find((url.searchParams.get('q') ?? '').slice(0, 100))))
     if (url.pathname === '/api/star' && req.method === 'GET') {
       const one = trails.star(Number(url.searchParams.get('k') ?? -1)); if (!one) throw new Refusal(404, 'Nothing there.')
       return json(res, one)
@@ -155,29 +178,29 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
       const { from, to, not, ok, facts } = await asked(req)
       if (![from, to].every(t => typeof t === 'string' && t.length <= 200)) throw new Refusal(400, 'Two names are needed.')
       const told = (Array.isArray(facts) ? facts : []).slice(0, 400).filter(f => typeof f?.title === 'string' && [...KINDS].includes(f.kind) && [f.year, f.end].every(y => y === null || Number.isInteger(y)))
-      return json(res, trails.trails(from, to, numbers(not), numbers(ok), told))
+      return json(res, await inTurn(req, () => trails.trails(from, to, numbers(not), numbers(ok), told)))
     }
     if (url.pathname === '/api/story' && req.method === 'POST') {
       if (!read) throw new Refusal(503, 'This server has no model to read chains with.')
       const { from, to, steps, not } = await asked(req)
       if (![from, to].every(t => typeof t === 'string' && t.length <= 200)) throw new Refusal(400, 'Two names are needed.')
-      if (stale) catchUp()
+      if (stale && kept.links.length !== laid) catchUp()
       const [a, b] = [from, to].map(t => { const i = names.get(slug(t)); return i !== undefined && ix.nodes[i]!.title === t ? i : -1 }) as [number, number]
       if (a < 0 || b < 0) return json(res, [])
       const pairs = new Set((Array.isArray(not) ? not : []).slice(0, 50).filter(p => typeof p === 'string')), banned = new Set(ix.edges.flatMap((e, i) => (pairs.has(`${ix.nodes[e.from]!.title}\n${ix.nodes[e.to]!.title}`) ? [i] : [])))
       // The likeliest few of different lengths, and the length that was asked for. Only chains of our own making are read, so this can't be used as somebody's free model either.
-      const all = chains(ix, a, b, { banned }), likely = all.flatMap(p => (p ? [p] : [])).sort((x, y) => x.cost - y.cost).slice(0, 4), wanted = all[Number(steps) || 0]
+      const all = await inTurn(req, () => chains(ix, a, b, { banned })), likely = all.flatMap(p => (p ? [p] : [])).sort((x, y) => x.cost - y.cost).slice(0, 4), wanted = all[Number(steps) || 0]
       if (wanted && !likely.includes(wanted)) likely.push(wanted)
       const open = likely.filter(p => p.edges.length > 1 && !told.has(keyOf(ix, p))), key = open.map(p => keyOf(ix, p)).join('\n\n')
       if (open.length) {
         // Many people can open the same shared case at once. It is read once.
         if (!reading.has(key)) {
-          spend(req, 2)
+          const giveBack = spend(req, 2)
           reading.set(key, read(open.map(p => telling(ix, p.edges))).then(said => {
             const stories = kept.stories ??= {}
             said.forEach((story, i) => { if (story) { const k = keyOf(ix, open[i]!); told.set(k, story); stories[k] = story } })
             stale ??= setTimeout(catchUp, 10_000).unref()
-          }).finally(() => reading.delete(key)))
+          }).catch(e => { giveBack(); throw e }).finally(() => reading.delete(key)))
         }
         await reading.get(key)
       }
@@ -191,8 +214,8 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
       const asks = [...new Set(Array.isArray(places) ? places : [])].slice(0, 25).filter(t => typeof t === 'string') as string[]
       const told = asks.flatMap(t => kept.facts[t] ?? []), unknown = asks.flatMap(t => (kept.facts[t] ? [] : trails.about(t) ?? []))
       const work = open.length + Math.ceil(unknown.length / 5)
-      spend(req, work)
-      const found = work ? await judge(open, unknown) : { links: [], facts: [] }, by = new Map(open.map(l => [l.id, l]))
+      const giveBack = spend(req, work)
+      const found = work ? await judge(open, unknown).catch(e => { giveBack(); throw e }) : { links: [], facts: [] }, by = new Map(open.map(l => [l.id, l]))
       for (const f of found.facts) { trails.learn(f); kept.facts[f.title] = { ...f, about: unknown.find(u => u.title === f.title)?.about ?? '' } }
       for (const v of found.links) {
         const { id: _, checked: __, ...l } = by.get(v.id)!
@@ -205,7 +228,7 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     throw new Refusal(404, 'Not found')
   }
 
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://localhost'), released = /^\/v\/[\w-]+(\/.+\.(?:js|css|woff2))$/.exec(url.pathname)?.[1]
       if (released) url.pathname = released
@@ -219,7 +242,7 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
       const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
       if (parts[0] === 'api') return await api(req, res, url).catch(e => { if (!(e instanceof Refusal)) console.error(e); json(res, { error: e instanceof Refusal ? e.message : 'Something went wrong. Try again.' }, e instanceof Refusal ? e.status : 502) })
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Not allowed')
-      if (parts[0] === 'card' && parts.at(-1)?.endsWith('.png')) return card(res, [...parts.slice(1, -1), parts.at(-1)!.slice(0, -4)])
+      if (parts[0] === 'card' && parts.at(-1)?.endsWith('.png')) return await card(req, res, [...parts.slice(1, -1), parts.at(-1)!.slice(0, -4)])
       if (url.pathname === '/graph.json') {
         const { etag, raw, br } = pack()
         if (req.headers['if-none-match'] === etag) return void res.writeHead(304, { ETag: etag }).end()
@@ -244,11 +267,15 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
       if (!file.startsWith(ROOT.endsWith(sep) ? ROOT : ROOT + sep)) return send(res, 404, 'text/plain', 'Not found')
       send(res, 200, type, await readFile(file), lasting)
     } catch (e) {
-      const bad = e instanceof URIError || (e as NodeJS.ErrnoException).code === 'ERR_INVALID_URL'
+      if (e instanceof Refusal && !res.headersSent) return send(res, e.status, 'text/plain', e.message)
+      const bad = e instanceof URIError || ['ERR_INVALID_URL', 'ERR_INVALID_ARG_VALUE'].includes((e as NodeJS.ErrnoException).code ?? '')
       if (!res.headersSent) send(res, bad ? 400 : (e as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : 500, 'text/plain', 'Not found')
       if (!bad && (e as NodeJS.ErrnoException).code !== 'ENOENT') console.error(e)
     }
   })
+  // Whatever was found in the last few seconds is written down before the server goes.
+  server.on('close', () => { if (stale) catchUp() })
+  return server
 }
 
 const send = (res: ServerResponse, status: number, type: string, body: string | Buffer, extra: Record<string, string> = {}) =>
@@ -264,7 +291,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const trails = openTrails(join(data, 'leads'), kept ? withExtra(graph, kept, {}) : graph, openModel(join(data, 'meaning')))
   if (kept) trails?.recall(kept.torn)
   const llm = await import('./llm.ts'), judge = trails && llm.KEY ? judgeWith(llm.ask) : undefined, read = judge && readWith(llm.ask)
-  app({ graph, cases, trails, judge, read, kept, checksPerDay: Number(process.env.CHECKS_PER_DAY ?? 5000), checksPerVisitor: Number(process.env.CHECKS_PER_VISITOR ?? 500), visitorHeader: process.env.VISITOR_HEADER, publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, ''),
+  const server = app({ graph, cases, trails, judge, read, kept, checksPerDay: Number(process.env.CHECKS_PER_DAY ?? 5000), checksPerVisitor: Number(process.env.CHECKS_PER_VISITOR ?? 500), visitorHeader: process.env.VISITOR_HEADER, publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, ''),
     save: k => { writeFileSync(`${file}.new`, JSON.stringify(k)); renameSync(`${file}.new`, file) } })
     .listen(port, host, () => console.log(`Clews: http://localhost:${port}  ${trails ? `${trails.size.concepts} concepts, ${trails.size.leads} leads` : 'no leads in data/leads, so only the checked graph'}${judge ? ', checking with its own model' : ''}`))
+  // Without this a container is given ten seconds to stop, uses them all, and is then killed with the last finds unsaved.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { server.close(() => process.exit()); server.closeAllConnections() })
 }

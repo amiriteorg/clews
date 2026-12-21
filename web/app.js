@@ -106,7 +106,8 @@ async function start(base, cases) {
         const have = new Set(shown.map(p => p.title)); shown = [...shown, ...more.filter(p => !have.has(p.title))].slice(0, 10); draw(false)
       }, 110)
     }
-    input.addEventListener('focus', () => input.select())
+    // Safari puts the cursor where the finger was, after the focus, so the old name is selected again once it has.
+    input.addEventListener('focus', () => { input.select(); const was = input.value; for (const ms of [0, 120]) setTimeout(() => { if (document.activeElement === input && input.value === was) input.select() }, ms) })
     input.addEventListener('input', look)
     input.addEventListener('blur', () => { close(); restore() })
     input.addEventListener('keydown', e => {
@@ -567,5 +568,5 @@ const load = await graph().catch(() => later(1200).then(graph)).catch(e => {
   $('status').textContent = `The graph didn't load (${e}). Reload the page to try again.`
 })
 if (load) await start(load, await chosen)
-$('dotted').hidden = !follows
+$('dotted').hidden = !follows; $('private').hidden = server !== 'checks'
 if (server) navigator.serviceWorker?.register('/sw.js').catch(() => {})

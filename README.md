@@ -149,4 +149,8 @@ The tunnel's token is in `/opt/clews/tunnel.token` and the model's key in `/opt/
 - The scan only sees causes that a sentence states between two named things. It misses what an article spreads over a paragraph.
 - Unchecked leads never start from a person who may be alive.
 
+## License
+
+Clews is free software under the [GNU Affero General Public License v3.0](LICENSE). Use it, change it and run it as you like. If other people use your changed version, over a network too, they must be able to get its source.
+
 Quotes and descriptions are from Wikipedia under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The typeface is Familjen Grotesk under the [SIL Open Font License](brand/OFL.txt).

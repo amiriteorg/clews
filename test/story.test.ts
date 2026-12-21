@@ -73,3 +73,40 @@ test('every chosen case is a chain the graph really holds, of the length it says
     assert.equal(path && keyOf(ix, path), c.path.join('\n')); assert.ok(c.whole >= 4 && c.carry.length === c.path.length - 2 && c.tale)
   }
 })
+
+const serve = async (t: { after(f: () => void): void }, options: Parameters<typeof app>[0]) => {
+  const server = app(options); await new Promise<void>(r => server.listen(0, '127.0.0.1', r)); t.after(() => { server.closeAllConnections(); server.close() })
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  return { server, base, ask: (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) }
+}
+
+test('one visitor who searches without end is asked to wait, and everybody else still gets the page', async t => {
+  const slow = { ...trails, trails: () => { const till = performance.now() + 30; while (performance.now() < till); return [] } } as unknown as Trails
+  const { base, ask } = await serve(t, { graph: graph(), trails: slow })
+  const many = Promise.all(Array.from({ length: 40 }, () => ask('/api/trails', { from: 'A', to: 'D' }).then(r => r.status)))
+  await new Promise(r => setTimeout(r, 40)); const start = performance.now()
+  assert.equal((await fetch(`${base}/`)).status, 200); const waited = performance.now() - start
+  const codes = await many; assert.ok(codes.filter(c => c === 200).length >= 12 && codes.includes(429), String(codes))
+  assert.ok(waited < 400, `${waited} ms`)
+  assert.equal((await ask('/api/trails', { from: 'A', to: 'D' })).status, 200)
+})
+
+test('a reading that failed is not counted, and what was found is written down when the server stops', async t => {
+  let fail = true; const saved: Kept[] = []
+  const { server, ask } = await serve(t, { graph: graph(), trails, judge: async () => ({ links: [], facts: [] }), checksPerDay: 2, save: k => { saved.push(k); throw new Error('disk full') },
+    read: async c => { if (fail) throw new Error('no answer'); return c.map(x => story(4, x.links.slice(1).map(() => 3))) } })
+  t.mock.method(console, 'error', () => {})
+  assert.equal((await ask('/api/story', { from: 'A', to: 'D' })).status, 502); fail = false
+  assert.equal((await ask('/api/story', { from: 'A', to: 'D' })).status, 200); assert.equal(saved.length, 0)
+  server.closeAllConnections(); await new Promise(r => server.close(r)); assert.equal(saved.length, 1)
+})
+
+test('an address with nonsense in it is refused quietly', async t => {
+  const { base } = await serve(t, { graph: graph() })
+  assert.equal((await fetch(`${base}/a%00.js`)).status, 400)
+})
+
+test('nothing brings about what was already over', () => {
+  const g: Graph = { nodes: [node('Later', 1449), node('Over', 1433), node('Next', 1500)], edges: [edge(0, 1), edge(0, 2)], articles: [['T', 1]] }, ix = index(g)
+  assert.deepEqual(chains(ix, 0, 1), []); assert.ok(chains(ix, 0, 2)[1])
+})

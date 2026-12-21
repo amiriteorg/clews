@@ -40,7 +40,7 @@ export function createOwn(forgotten) {
 
   const button = $('own'), box = $('model'), field = id => $(`m-${id}`)
   button.hidden = false
-  const label = () => { button.textContent = config ? config.model.split('/').at(-1) : 'Use your model'; button.classList.toggle('on', !!config); button.setAttribute('aria-label', config ? `Your model: ${config.model}` : 'Use your own model') }
+  const label = () => { button.textContent = config ? config.model.split('/').at(-1) : 'Use your model'; button.classList.toggle('on', !!config); button.setAttribute('aria-label', config ? `Your model: ${config.model}` : 'Use your model') }
   label()
 
   const provider = () => PROVIDERS[field('provider').value]

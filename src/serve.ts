@@ -87,7 +87,7 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     const dare = parts.length === 3 && parts[2] === 'pull', found = lookup(dare ? parts.slice(0, 2) : parts)
     if (dare && found?.path && found.result.kind === 'forward') {
       const [a, b] = [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] as const
-      return send(res, 200, 'text/html; charset=utf-8', await shell(req, `Can you get from ${a} to ${b}?`, '/card.png', [a, b], 'Pull the thread yourself, one cause at a time.', [a]), { 'Cache-Control': 'no-cache' })
+      return send(res, 200, 'text/html; charset=utf-8', await shell(req, `Can you get from ${a} to ${b}?`, '/card.png', [a, b], 'Pull the thread yourself, one cause at a time.', [a], home(a, b)), { 'Cache-Control': 'no-cache' })
     }
     // Where no checked chain exists the page goes looking for one, so its address asks rather than claims.
     const sure = found?.path && found.result.kind !== 'common' && !found.path.leaps.length
@@ -96,20 +96,26 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     if (parts.length && !found) return send(res, 404, 'text/html; charset=utf-8', await shell(req, 'Clews', '/card.png'))
     // The front page opens with a different good case each time.
     const first = cases[Math.floor(Math.random() * cases.length)]?.path ?? [], about = found?.path && told.get(keyOf(ix, found.path))?.tale
+    const ways = found && [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] as const, own = ways ? (found.result.kind === 'backward' ? home(ways[1], ways[0]) : home(...ways)) : '/'
     const card = found ? `/card/${parts.map(encodeURIComponent).join('/')}.png` : '/card.png'
-    send(res, 200, 'text/html; charset=utf-8', await shell(req, found ? found.headline : 'Clews', card, found ? [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] : [first[0] ?? '', first.at(-1) ?? ''], about || undefined, found ? (found.path ? stops(ix, found.path).map(s => s.title) : []) : first), { 'Cache-Control': 'no-cache' })
+    send(res, 200, 'text/html; charset=utf-8', await shell(req, found ? found.headline : 'Clews', card, found ? [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] : [first[0] ?? '', first.at(-1) ?? ''], about || undefined, found ? (found.path ? stops(ix, found.path).map(s => s.title) : []) : first, own), { 'Cache-Control': 'no-cache' })
   }
 
-  async function shell(req: IncomingMessage, title: string, card: string, ends: string[] = [], about = 'See every cause in between, each one quoted from Wikipedia.', path: string[] = []) {
-    const host = /^[\w.:[\]-]+$/.test(req.headers.host ?? '') ? req.headers.host : 'localhost'
-    const base = publicUrl ?? `http://${host}`
+  /** Where a case lives, whatever its length and whichever way round or under which names it was asked for. */
+  const home = (a: string, b: string) => `/${encodeURIComponent(slug(a))}/${encodeURIComponent(slug(b))}`
+  const site = (req: IncomingMessage) => publicUrl ?? `http://${/^[\w.:[\]-]+$/.test(req.headers.host ?? '') ? req.headers.host : 'localhost'}`
+  /** The front page and every chosen case whose address answers with a chain, for search engines. */
+  const listed = () => ['/', ...new Set(cases.flatMap(({ path }) => { const [a, b] = [path[0] ?? '', path.at(-1) ?? ''].map(t => names.get(slug(t))); return a !== undefined && b !== undefined && ix.nodes[a]!.title === path[0] && ix.nodes[b]!.title === path.at(-1) ? [home(path[0]!, path.at(-1)!)] : [] }))]
+
+  async function shell(req: IncomingMessage, title: string, card: string, ends: string[] = [], about = 'See every cause in between, each one quoted from Wikipedia.', path: string[] = [], own = '') {
+    const base = site(req)
     const text = plain(title), named = (id: string, name = '') => [`<input id="${id}"`, () => `<input id="${id}"${name && ` value="${plain(name)}" style="--n:${Math.max(9, name.length)}"`}`] as const
     const html = await readFile(join(ROOT, 'index.html'), 'utf8'), at = `v/${await release()}/`
     return html.replace(...named('from', ends[0])).replace(...named('to', ends[1])).replace('<form id="ask"', () => `<form id="ask" style="--all:${Math.max(24, (ends[0]?.length ?? 9) + (ends[1]?.length ?? 9) + 10)}"`).replace('href="style.css"', () => `href="${at}style.css"`).replace('src="app.js"', () => `src="${at}app.js"`)
       .replace('</head>', () => `${['search', 'map', 'ball', 'world', 'spread', 'pictures', 'share', 'vendor/three', 'own'].map(m => `<link rel="modulepreload" href="${at}${m}.js">`).join('')}${(trails ? ['map.json', ...new Set(path.map(t => `words/${pack().etag.slice(0, 10)}/${partOf(t)}.json`))] : ['graph.json']).map(f => `<link rel="preload" as="fetch" href="${f}" crossorigin>`).join('')}<link rel="preload" as="fetch" href="cases.json" crossorigin>\n</head>`)
       .replace('<meta charset="utf-8">', () => '<meta charset="utf-8">\n<base href="/">')
       .replace(/<title>.*?<\/title>/, () => `<title>${text}${title === 'Clews' ? '' : ' · Clews'}</title>`)
-      .replace('<!--share-->', () => share(title, base + card, about))
+      .replace('<!--share-->', () => share(title, base + card, about) + (own && `\n<link rel="canonical" href="${plain(base + own)}">`))
   }
   const plain = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
   const share = (title: string, picture: string, about: string) => `<meta name="clews-server" content="${trails ? (judge ? 'checks' : 'leads') : 'fixed'}">
@@ -261,8 +267,8 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
       // Files without a release in their address are marked private, or the proxy in front would hold on to them for hours.
       // Another release's address gets what there is, but nobody may keep it under that name.
       const lasting = { 'Cache-Control': released && version !== await release() ? 'no-store' : released ? 'public, max-age=31536000, immutable' : 'private, no-cache' }
-      const site = publicUrl && new URL(publicUrl)
-      if (site && req.headers.host === `www.${site.host}`) return void res.writeHead(301, { Location: publicUrl + url.pathname + url.search }).end()
+      const front = publicUrl && new URL(publicUrl)
+      if (front && req.headers.host === `www.${front.host}`) return void res.writeHead(301, { Location: publicUrl + url.pathname + url.search }).end()
       // Visitors type keys into this page, so it is never served in the clear when it has a secure address.
       if (publicUrl?.startsWith('https:')) {
         if (req.headers['x-forwarded-proto'] === 'http') return void res.writeHead(301, { Location: publicUrl + url.pathname + url.search }).end()
@@ -272,6 +278,8 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
       if (parts[0] === 'api') return await api(req, res, url).catch(e => { if (!(e instanceof Refusal)) console.error(e); json(res, { error: e instanceof Refusal ? e.message : 'Something went wrong. Try again.' }, e instanceof Refusal ? e.status : 502) })
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Not allowed')
       if (parts[0] === 'card' && parts.at(-1)?.endsWith('.png')) return await card(req, res, [...parts.slice(1, -1), parts.at(-1)!.slice(0, -4)])
+      if (url.pathname === '/robots.txt') return send(res, 200, 'text/plain; charset=utf-8', `User-agent: *\nDisallow: /api/\n\nSitemap: ${site(req)}/sitemap.xml\n`, { 'Cache-Control': 'public, max-age=3600' })
+      if (url.pathname === '/sitemap.xml') return send(res, 200, 'application/xml; charset=utf-8', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed().map(p => `<url><loc>${plain(site(req) + p)}</loc></url>`).join('\n')}\n</urlset>\n`, { 'Cache-Control': 'public, max-age=3600' })
       const small = /\bbr\b/.test(String(req.headers['accept-encoding'])), coded = { Vary: 'Accept-Encoding', ...(small && { 'Content-Encoding': 'br' }) }
       if (url.pathname === '/graph.json' || url.pathname === '/map.json') {
         const all = pack(), whole = url.pathname === '/graph.json', etag = `"${all.etag}${whole ? '' : '-map'}"`

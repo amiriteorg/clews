@@ -33,6 +33,15 @@ test('a chain has its own page, with a headline and share card, and titles canno
   assert.deepEqual([...new Uint8Array(await card.arrayBuffer()).slice(1, 4)], [80, 78, 71])
 })
 
+test('search engines are told where the good cases are, and which address is the real one', async () => {
+  const quiz = app({ graph: small, cases: [{ path: ['B', 'C'], carry: [], whole: 4, surprise: 3, tale: 'B, then C.' }, { path: ['B', 'Gone'], carry: [], whole: 4, surprise: 3, tale: '' }], publicUrl: 'https://clews.app' }); await new Promise<void>(r => quiz.listen(0, '127.0.0.1', r))
+  const at = `http://127.0.0.1:${(quiz.address() as AddressInfo).port}`, text = async (p: string) => (await fetch(at + p)).text()
+  assert.match(await text('/robots.txt'), /Sitemap: https:\/\/clews\.app\/sitemap\.xml/)
+  assert.deepEqual([...(await text('/sitemap.xml')).matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]), ['https://clews.app/', 'https://clews.app/b/c'])
+  for (const [p, own] of [['/b/c/1', '/b/c'], ['/c/b', '/b/c'], ['/b/c/pull', '/b/c'], ['/', '/']]) assert.ok((await text(p!)).includes(`rel="canonical" href="https://clews.app${own}"`), p)
+  assert.ok(!(await text('/nope/c')).includes('canonical')); quiz.close()
+})
+
 test('unknown pages, files and escapes from the web folder are 404', async () => {
   for (const p of ['/nope/c', '/a/b/c/d', '/card/nope/c.png', '/missing.js', '/..%2fpackage.json', '/..%5cpackage.json', '/api/none', '/read/serve.js', '/read/llm.js']) assert.equal((await fetch(base + p)).status, 404, p)
   assert.equal((await fetch(`${base}/%E0%A4%A`)).status, 400)

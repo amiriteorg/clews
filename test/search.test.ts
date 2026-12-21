@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answer, chains, connect, index, slugs, type Graph, type Path } from '../web/search.js'
+import { answer, chains, choices, connect, fit, index, onward, slugs, type Graph, type Path } from '../web/search.js'
 import { spread } from '../web/spread.js'
 import { readFileSync } from 'node:fs'
 import { layout, radius, unwind, wind } from '../web/ball.js'
@@ -135,4 +135,31 @@ test('in the ball every cause lies further in than its effect, and winding can b
 test('a wrong date cannot break the space', () => {
   const at = layout(make('A:e:-2000:-2000 B:e:2500:2500 C:d:1900 D:p', 'A>B B>C C>D').ix).at
   assert.ok(at.every(Number.isFinite))
+})
+
+test('the thing itself fits best, then titles that hold the word, and a word inside another word is nothing', () => {
+  assert.ok(fit('rome', ['rome']) > fit('rome', ['church of rome']))
+  assert.ok(fit('rome', ['church of rome']) > fit('rome', ['catholic church', 'church of rome'])); assert.equal(fit('rome', ['chrome']), 0)
+  assert.equal(fit('rome', ['paris']), 0)
+})
+
+test('pulling the thread yourself keeps the rules of a chain, and says how far each way still has to go', () => {
+  const g = make('A:e:1:1 B:e:2:2 C:e:3:3 D:e:9:9 Dead:e:4:4 Old:e:0:0 E:e:5:5', 'A>B B>D A>C C>E E>D A>Dead A>Old B>A'), to = g.id('D')
+  const left = (edges: number[]) => Object.fromEntries(onward(g.ix, g.id('A'), edges, to).map(c => [g.ix.nodes[c.node]!.title, c.left]))
+  assert.deepEqual(left([]), { B: 1, C: 2, Dead: null }) // nothing older than its cause
+  assert.deepEqual(left([0]), { D: 0 }) // and never back to where it has been
+  assert.deepEqual(left([5]), {})
+  assert.deepEqual(choices(g.ix, onward(g.ix, g.id('A'), [], to), to).map(c => g.ix.nodes[c.node]!.title), ['B', 'C', 'Dead'])
+})
+
+test('there is always a way on among the choices, and it is always as short as the answer said', () => {
+  const web = (f: string) => JSON.parse(readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8')), ix = index(web('graph.json')), at = new Map(ix.nodes.map((n, i) => [n.title, i])), cases = web('cases.json') as { path: string[] }[]
+  for (const { path } of cases.filter((_, k) => k % 9 === 0)) {
+    const [a, b] = [at.get(path[0]!)!, at.get(path.at(-1)!)!], edges: number[] = []; let steps = chains(ix, a, b, { first: true }).findIndex(Boolean)
+    for (;;) {
+      const best = choices(ix, onward(ix, a, edges, b), b).reduce((x, y) => ((y.left ?? 99) < (x.left ?? 99) ? y : x)); assert.equal(best.left, --steps); edges.push(best.edge)
+      if (best.node === b) break
+    }
+    assert.equal(steps, 0)
+  }
 })

@@ -54,13 +54,23 @@ h1 { display: flex; align-items: center; gap: 10px; font-size: 28px; line-height
 [role=option] small { display: block; font-size: 14px; color: var(--soft) }
 [role=option][aria-selected=true] { background: var(--ink); color: var(--bg) } [role=option][aria-selected=true] small { color: inherit; opacity: .75 }
 
+/* Pulling the thread yourself. The panel keeps its height from turn to turn, so the ball above it never jumps. */
+.pulling :is(#steps, #finale, #player) { display: none } #pull { position: relative; isolation: isolate; display: grid; gap: 10px } #pull::before { content: ''; position: absolute; z-index: -1; inset: -56px calc(-1 * var(--side)) -40px; background: linear-gradient(transparent, var(--bg) 60px) } .pulling #hero::before { display: none }
+#pull :is(p, h2) { margin: 0; pointer-events: auto } #p-goal { display: flex; justify-content: space-between; gap: 16px; color: var(--soft) } #p-goal b { color: var(--ink) } #p-goal span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#p-ask { --n: 20; font-size: clamp(26px, calc(64vw / (var(--n) * .5 + 6)), 56px); line-height: 1.1; letter-spacing: -.035em }
+#p-says { min-height: 3em; max-width: 92ch; color: var(--soft) } #p-says b { color: var(--ink) } #p-says.cold b { color: var(--accent) }
+#p-list { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; min-height: 144px } #p-list > * { grid-column: span 2 } #p-list > :nth-last-child(2):nth-child(3n + 1), #p-list > :nth-child(3n + 1):nth-last-child(2) ~ *, #p-list:has(> :last-child:nth-child(4)) > * { grid-column: span 3 } #p-list > :only-child { grid-column: 1 / -1 }
+#p-list button { display: flex; flex-direction: column; justify-content: center; min-height: 68px; padding: 8px 16px; border: 1.5px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); text-align: left; font-size: 19px; line-height: 1.15; font-weight: 700; pointer-events: auto }
+#p-list small { margin-top: 3px; font-size: 14px; font-weight: 400; color: var(--soft) } #p-list button:focus-visible { border-color: var(--thread) } @media (hover: hover) { #p-list button:hover { border-color: var(--thread) } } #p-list .end { background: var(--thread); border-color: var(--thread); color: #fff } #p-list .end small { color: inherit }
+#pull .go { background: var(--ink); color: var(--bg); border-color: var(--ink) } #p-count { flex: none; font-variant-numeric: tabular-nums }
+
 ol { list-style: none; margin: 0; padding: 0 }
 #steps li { min-height: 118svh; padding: 40px var(--side); display: flex; align-items: center }
 #steps li > div { width: min(100%, 35vw, 540px) }
 time { display: block; font-size: 22px; color: var(--soft); font-variant-numeric: tabular-nums }
 h3 { margin: 2px 0 8px; font-size: clamp(34px, 4.1vw, 66px); line-height: 1; letter-spacing: -.035em; text-wrap: balance; overflow-wrap: break-word } h3 a { text-decoration: none } h3 a:hover { text-decoration: underline; text-decoration-thickness: 3px }
 .about { margin: 0 0 26px; color: var(--soft) }
-.how { margin: 0; font-size: 21px; line-height: 1.35; font-weight: 500; letter-spacing: -.01em; text-wrap: pretty } .how b { color: var(--accent) }
+h3 + .how { margin-top: 20px } .how { margin: 0; font-size: 21px; line-height: 1.35; font-weight: 500; letter-spacing: -.01em; text-wrap: pretty } .how b { color: var(--accent) }
 blockquote { margin: 12px 0 8px; color: var(--soft) }
 .credit { margin: 6px 0 0; font-size: 14px; color: var(--soft) } .source { font-size: 15px; display: flex; flex-wrap: wrap; gap: 0 18px; align-items: center }
 .source button, .hint button { border: 0; background: none; padding: 0; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; font-size: 15px }
@@ -73,7 +83,13 @@ blockquote { margin: 12px 0 8px; color: var(--soft) }
 #tip.open { pointer-events: auto; inset: 88px var(--side) auto auto; translate: none !important; width: min(380px, 40vw); max-width: none; padding: 16px 18px 18px } #tip.open b { font-size: 24px; letter-spacing: -.02em; line-height: 1.15 } #tip p { margin: 10px 0 0 } #tip.open p b { display: inline; font-size: inherit; letter-spacing: 0 }
 #tip b { display: block; font-size: 18px } #tip span { display: block; font-size: 15px; opacity: .8 }
 #tip div { display: flex; gap: 8px; margin-top: 8px } #tip .best { margin-top: 14px; width: 100%; background: var(--thread); color: #fff } #tip button { height: 44px; padding: 0 14px; border: 0; border-radius: 3px; background: var(--bg); color: var(--ink); font-weight: 700 }
-#share { width: min(520px, calc(100vw - 24px)); max-height: calc(100svh - 24px); padding: 14px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--bg); color: var(--ink) } #share::backdrop { background: #000a }
+dialog:focus { outline: 0 } dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(100svh - 24px); padding: 14px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--bg); color: var(--ink) } dialog::backdrop { background: #000a }
+#model { padding: clamp(20px, 5vw, 32px) } #model form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 } #model h2 { margin: 0 0 8px; font-size: 32px; line-height: 1.05; letter-spacing: -.03em } #model p { margin: 0; color: var(--soft); line-height: 1.45 }
+#model label { margin: 18px 0 6px; font-weight: 700; font-size: 15px } #model :is(input:not([type=checkbox]), select) { width: 100%; height: 48px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); font: 500 17px 'Familjen Grotesk', 'Segoe UI', sans-serif; text-overflow: ellipsis }
+#model select#m-provider { appearance: none; padding-right: 40px; background: linear-gradient(45deg, transparent 50%, var(--ink) 50%) calc(100% - 21px) 21px / 6px 6px no-repeat, linear-gradient(-45deg, transparent 50%, var(--ink) 50%) calc(100% - 15px) 21px / 6px 6px no-repeat, var(--bg) }
+#model :is(input, select):hover { border-color: var(--ink) } #model :is(input, select):focus-visible { outline: 0; border-color: var(--thread); box-shadow: 0 0 0 1.5px var(--thread) }
+#model .check { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 10px 0 0; font-weight: 500; font-size: 17px; cursor: pointer } #model [type=checkbox] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--thread) }
+#model .hint { font-size: 15px } #m-hint { margin-top: 8px !important } #m-hint:empty { display: none } #m-hint a { display: inline-block; padding: 4px 0; color: var(--accent); font-weight: 700 } code { font-size: .92em } #m-says { color: var(--ink) !important; font-weight: 700 } #m-says:not(:empty) { margin-top: 14px } #model .bar { margin-top: 20px } #model .bar .go { flex: 1 1 140px } #m-mine { margin-top: 16px !important; padding-top: 8px; border-top: 1px solid var(--line) }
 #s-stage { display: grid; place-items: center; min-height: 200px } #s-stage > * { display: block; max-width: 100%; max-height: calc(100svh - 190px); border: 1px solid var(--line); border-radius: 3px } #s-says { margin: 0 } #s-bar { margin-top: 12px }
 /* While a clip is being made the scene stands alone, in the clip's own shape. */
 .filming :is(header, main, footer, #tip, #shelf) { visibility: hidden !important } .filming main { margin-top: 0 } .filming #space { position: fixed; inset: 50% auto auto 50%; translate: -50% -50%; aspect-ratio: 4 / 5; height: min(92svh, 118vw); outline: 1.5px solid var(--line) } .filming :is(#space i, #space::after) { display: none }
@@ -92,7 +108,7 @@ blockquote { margin: 12px 0 8px; color: var(--soft) }
 .sum { margin: 0 calc(-1 * var(--side)) -28px; padding: 28px var(--side); background: linear-gradient(transparent, var(--bg) 28px) } .sum > * { max-width: 1100px } .sum p { margin: 0 } .ends { color: var(--accent); font-weight: 700; font-size: clamp(18px, 1.7vw, 24px) }
 .tale { margin: 8px 0 !important; font-size: clamp(26px, 3.1vw, 46px); line-height: 1.12; font-weight: 700; letter-spacing: -.03em; text-wrap: balance } .facts { color: var(--soft) } .sum .bar { margin-top: 20px }
 
-footer { position: relative; padding: 56px var(--side) 64px; background: var(--bg); border-top: 1px solid var(--line); color: var(--soft) } footer h2 { color: var(--ink); font-size: 30px; margin: 0 0 16px; letter-spacing: -.02em } .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px } .cols p { margin: 0 } .cols b { color: var(--ink) }
+footer { position: relative; padding: 56px var(--side) 64px; background: var(--bg); border-top: 1px solid var(--line); color: var(--soft) } footer h2 { color: var(--ink); font-size: 30px; margin: 0 0 16px; letter-spacing: -.02em } .cols { columns: 3; column-gap: 32px } .cols p { margin: 0 0 26px; break-inside: avoid } .cols b { color: var(--ink) }
 
 /* Words arrive and leave gently. */
 @media (prefers-reduced-motion: no-preference) {
@@ -110,10 +126,11 @@ footer { position: relative; padding: 56px var(--side) 64px; background: var(--b
   /* The question stands in three lines within reach of a thumb. */
   #hero, #finale { min-height: var(--fit, 100svh); padding-bottom: 16px } #hero::before { height: 380px }
   #case { display: block; container-type: inline-size } #ask { display: block } .field input { width: 100%; field-sizing: fixed; font-size: clamp(24px, calc(176cqi / var(--n)), 44px); height: 1.42em } #verb { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 6px 0 0; font-size: 21px } #verb #verdict { color: var(--soft) } #verb #verdict.known { color: var(--ink) }
+  #pull { gap: 6px } #p-goal { font-size: 16px } #p-ask { font-size: clamp(19px, calc(88vw / (var(--n) * .5 + 4)), 34px) } #p-says { font-size: 16px; line-height: 1.35; min-height: 4.05em } #p-list { gap: 6px; min-height: 192px } #pull #p-list > * { grid-column: span 3 } #pull #p-list > :last-child:nth-child(odd) { grid-column: 1 / -1 } #p-list button { min-height: 60px; padding: 6px 12px; font-size: 16px; line-height: 1.1 }
   #answer { margin: 10px 0 8px } .lengths { font-size: 20px; flex-wrap: nowrap; gap: 0 } .lengths button { flex: 0 1 44px; min-width: 28px; padding: 0 } .lengths button[aria-pressed=true] { flex-shrink: 0; margin-inline: 4px }
   /* While a name is typed: the question at the top, its suggestions below, and nothing to scroll away to. */
   .typing :is(header, #answer, #case .bar, #steps, #finale, #player, footer) { display: none } .typing #hero { justify-content: flex-start; min-height: 0; height: var(--fit, 100svh); padding-top: calc(14px + env(safe-area-inset-top)) } .typing #hero::before { display: none } .typing #space { opacity: .14 }
-  .typing #verdict { visibility: hidden } .typing [role=listbox] { inset: calc(100% + 8px) 0 auto; max-height: max(150px, calc(var(--fit, 100svh) * .56 - 190px)) } .typing .field:first-child [role=listbox] { max-height: max(150px, calc(var(--fit, 100svh) * .56 - 100px)) } #case .bar { justify-content: flex-start } #case .go { flex: 1; white-space: nowrap; padding: 0 12px } [role=listbox] { width: 100% }
+  .typing #verdict { visibility: hidden } .typing [role=listbox] { inset: calc(100% + 8px) 0 auto; max-height: max(150px, calc(var(--fit, 100svh) * .56 - 190px)) } .typing .field:first-child [role=listbox] { max-height: max(150px, calc(var(--fit, 100svh) * .56 - 100px)) } #case .bar { justify-content: flex-start } #case .bar button { flex: 1 1 36%; white-space: nowrap } #case #swap { flex: 0 0 46px } [role=listbox] { width: 100% }
   .tale { font-size: clamp(22px, 6vw, 44px) } .sum { margin-bottom: -16px; padding-bottom: 16px }
   /* The space is taller than what is ever in view. The rest of it goes behind the footer. */
   main { padding-bottom: calc(100lvh - var(--fit, 100svh)) } #stage { margin-bottom: calc(var(--fit, 100svh) - 100lvh) }
@@ -129,7 +146,7 @@ footer { position: relative; padding: 56px var(--side) 64px; background: var(--b
   #more { display: contents }
   /* Whatever is picked gets the whole screen, with its card at the foot. */
   #tip.open { inset: auto 10px calc(10px + env(safe-area-inset-bottom)); width: auto } .picked :is(#hero, #steps, #finale) { visibility: hidden } .picked #shelf { opacity: 0 }
-  .cols { grid-template-columns: 1fr }
+  .cols { columns: 1 }
 }
 
 /* A phone held sideways: text beside the scene, everything smaller. */
@@ -138,6 +155,7 @@ footer { position: relative; padding: 56px var(--side) 64px; background: var(--b
   header { padding-block: 12px } h1 { font-size: 22px } h1 img { width: 38px; height: 28px } #own { height: 38px; font-size: 14px }
   #hero, #finale { padding-bottom: 12px } #hero::before { height: 210px } #ask { --size: clamp(20px, calc((100vw - 2 * var(--side)) / (var(--all, 40) * .53)), 38px) } #case { gap: 6px 16px } #answer { font-size: 15px } .lengths { font-size: 17px } .tale { font-size: 24px } .ends { font-size: 16px } .sum .bar { margin-top: 10px }
   .bar button { height: 44px; padding: 0 12px; font-size: 15px }
+  #pull { gap: 2px 16px; grid-template-columns: minmax(0, 1fr) auto } #p-goal { font-size: 15px } #pull :is(#p-goal, #p-list) { grid-column: 1 / -1 } #p-ask { font-size: 22px } #p-says { font-size: 14px; line-height: 1.25; min-height: 2.5em } #pull .bar { grid-area: 2 / 2 / span 2; align-self: center } #p-list { gap: 6px; min-height: 58px; margin-top: 4px; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr) } #pull #p-list > * { grid-column: auto } #p-list button { min-height: 44px; padding: 4px 9px; font-size: 14px; line-height: 1.1; overflow-wrap: anywhere } #p-list small { margin: 0; font-size: 13px }
   #steps li > div { width: 40vw } h3 { font-size: 28px } time { font-size: 16px } .how { font-size: 16px } blockquote { font-size: 14px; line-height: 1.4; margin-top: 8px } .about { margin-bottom: 10px; font-size: 15px }
   #player { bottom: 8px } .sum { width: 50vw; margin: 0; padding: 0; background: none } .sum .bar button:nth-child(n+4) { display: none }
   /* What is picked takes the place of the text, so that the ball stays clear. */

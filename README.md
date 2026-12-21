@@ -58,7 +58,7 @@ Links that are each true can still make a chain that means nothing, such as a wa
 
 - `src/weigh.ts` has a model say once how much each link in the checked graph mattered, from 0 to 3. That and four small signs, such as a stop with no clear date, tell the page which chain is likeliest to hold (`stretch` in `web/search.js`). It costs nothing to use and works offline.
 - With a server that has a model, `/api/story` then reads the four likeliest chains between two concepts from end to end and tells each in one sentence. The page shows the best, and says how well it holds: convincing, holds up, a stretch, far-fetched, or nonsense made of true parts. It hides none of them, because the silly ones are half the fun. A reading takes about two seconds and is kept for everyone.
-- `src/cases.ts` reads a few thousand random pairs and keeps the good ones twice over in `web/cases.json`. The page opens with one of them, and *Surprise me* draws from them.
+- `src/cases.ts` reads a few thousand random pairs and keeps the good ones twice over in `web/cases.json`. The page opens with one of them, and *Random case* draws from them.
 
 ```
 LLM_API_KEY=… node src/weigh.ts web/graph.json     # $0.36 for 13,000 links
@@ -75,7 +75,7 @@ Click anything and it stays where it is while its own threads light up: everythi
 
 Each stop on a case hangs a picture beside it, woven from thread. `web/pictures.js` finds them on Wikipedia, only ones with a free licence, and the page credits each. The visitor's browser asks Wikipedia for them directly.
 
-At the end the camera pulls back until the whole thread is in view. `web/share.js` makes that into a picture or a nine-second clip, in the browser.
+At the end the camera pulls back until the whole thread is in view. `web/share.js` makes that into a picture or a nine-second clip, in the browser. *Pull it yourself* starts the same case as a puzzle: `onward()` in `web/search.js` offers what each cause led to, and says how far it still is to the end. An address that ends in `/pull` opens the puzzle without giving the answer away.
 
 `web/world.js` draws the ball with three.js. `npm run three` packs the parts it needs into `web/vendor/three.js` (about 140 KB compressed). The 317,000 points around the threads are the concepts in the leads. `src/field.ts` places them when the server starts: as far out as their date, and near whatever they are joined to. It runs at the full rate of a 105 Hz screen on a laptop's built-in graphics.
 

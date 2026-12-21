@@ -9,7 +9,8 @@
  * @typedef {Graph & { out: number[][], in: number[][] }} Index
  * @typedef {{ edges: number[], leaps: number[], cost: number }} Path  cost: how much of a stretch the whole chain is, lower is better; leaps: positions in the chain of links that go on through a concept the chain didn't bring about
  * @typedef {{ carry: number[], whole: number, surprise: number, tale: string }} Story  what a model that read the chain whole made of it. whole: how believable, 1 to 5; carry: how well each stop in the middle carries it on, 0 to 3
- * @typedef {{ maxSteps?: number, banned?: Set<number>, allowLeaps?: boolean, told?: Map<string, Story> }} Options  told: by keyOf()
+ * @typedef {{ maxSteps?: number, banned?: Set<number>, allowLeaps?: boolean, told?: Map<string, Story>, after?: { late: number, carried: boolean, seen: Set<number> }|null, dist?: Map<number, number>, first?: boolean }} Options
+ *   told: by keyOf(). after: what a chain that is being gone on with has been through. first: only the shortest
  */
 
 /** Older dates are vaguer. @param {number} year */
@@ -84,16 +85,15 @@ function distancesTo(ix, target, banned, max) {
  * @param {Index} ix @param {number} from @param {number} to @param {Options} [options]
  * @returns {(Path|undefined)[]} indexed by number of steps
  */
-export function chains(ix, from, to, { maxSteps = 10, banned = new Set(), allowLeaps = false } = {}) {
+export function chains(ix, from, to, { maxSteps = 10, banned = new Set(), allowLeaps = false, after = null, dist = distancesTo(ix, to, banned, maxSteps), first = false } = {}) {
   /** @typedef {{ at: number, late: number, carried: boolean, cost: number, edge: number, prev: Label|null, leap: boolean, leapt: boolean }} Label */
   /** @type {(Path|undefined)[]} */
   const found = []
   if (from === to) return found
-  const dist = distancesTo(ix, to, banned, maxSteps)
   if (!dist.has(from)) return found
   const start = /** @type {Node} */ (ix.nodes[from])
   /** @type {Map<number, Label[]>} */
-  let layer = new Map([[from, [{ at: from, late: start.year ?? -Infinity, carried: start.kind !== 'phenomenon', cost: 0, edge: -1, prev: null, leap: false, leapt: false }]]])
+  let layer = new Map([[from, [{ at: from, late: Math.max(after?.late ?? -Infinity, start.year ?? -Infinity), carried: after?.carried || start.kind !== 'phenomenon', cost: 0, edge: -1, prev: null, leap: false, leapt: false }]]])
 
   for (let step = 1; step <= maxSteps && layer.size; step++) {
     /** @type {Map<number, Label[]>} */
@@ -110,7 +110,7 @@ export function chains(ix, from, to, { maxSteps = 10, banned = new Set(), allowL
         if (!fits(label.late, there)) continue
         const leap = established || (here.kind === 'phenomenon' && label.carried && there.kind !== 'phenomenon')
         if (leap && (!allowLeaps || label.leapt)) continue
-        let seen = false
+        let seen = after?.seen.has(e.to) ?? false
         for (let l = /** @type {Label|null} */ (label); l && !seen; l = l.prev) seen = l.at === e.to
         if (seen) continue
         keep(next, {
@@ -124,6 +124,7 @@ export function chains(ix, from, to, { maxSteps = 10, banned = new Set(), allowL
       const edges = [], leaps = []
       for (let l = arrived, n = step; l.prev; l = l.prev, n--) { edges.unshift(l.edge); if (l.leap) leaps.unshift(n - 1) }
       found[step] = { edges, leaps, cost: arrived.cost }
+      if (first) return found
     }
     next.delete(to)
     layer = next
@@ -137,6 +138,46 @@ export function chains(ix, from, to, { maxSteps = 10, banned = new Set(), allowL
     map.set(l.at, [...rivals.filter(r => !(l.late <= r.late && l.cost <= r.cost && l.carried <= r.carried && l.leapt <= r.leapt)), l]
       .sort((a, b) => a.cost - b.cost).slice(0, 8))
   }
+}
+
+/**
+ * Where somebody who pulls the thread themselves can go next, by the same rules: everything the last stop brought about that this chain
+ * may go on through, and how many steps are left from there, or null when the end is out of reach.
+ * @param {Index} ix @param {number} from @param {number[]} edges the links pulled so far @param {number} to @param {{ maxSteps?: number, look?: number }} [options]
+ *   look: how many of them to follow to the end. The nearest are looked at first.
+ * @returns {{ edge: number, node: number, left: number|null }[]}
+ */
+export function onward(ix, from, edges, to, { maxSteps = 10, look = 16 } = {}) {
+  const stops = [from, ...edges.map(i => /** @type {Edge} */ (ix.edges[i]).to)], at = /** @type {number} */ (stops.at(-1)), seen = new Set(stops), node = (/** @type {number} */ i) => /** @type {Node} */ (ix.nodes[i])
+  const late = Math.max(...stops.map(i => node(i).year ?? -Infinity)), carried = stops.some(i => node(i).kind !== 'phenomenon'), here = node(at), rest = maxSteps - edges.length - 1
+  if (at === to || rest < 0) return []
+  /** @type {Map<number, number>} the best sentence for each */
+  const best = new Map(), before = edges.length ? /** @type {Edge} */ (ix.edges[/** @type {number} */ (edges.at(-1))]) : null, cost = (/** @type {number} */ i) => stretch(ix, /** @type {Edge} */ (ix.edges[i]), before)
+  // What was there long before the chain came by, or is only a general thing, can't pass it on.
+  const stuck = here.kind === 'development' && here.year !== null && late > here.year + slack(late)
+  for (const i of ix.out[at] ?? []) {
+    const e = /** @type {Edge} */ (ix.edges[i]), there = node(e.to), had = best.get(e.to)
+    if (stuck || seen.has(e.to) || (e.weakens && e.to !== to) || !fits(late, there) || (here.kind === 'phenomenon' && carried && there.kind !== 'phenomenon')) continue
+    if (had === undefined || cost(i) < cost(had)) best.set(e.to, i)
+  }
+  const dist = distancesTo(ix, to, new Set(), rest)
+  const near = new Set([...best.keys()].filter(v => dist.has(v)).sort((a, b) => (dist.get(a) ?? 0) - (dist.get(b) ?? 0)).slice(0, look))
+  return [...best].map(([v, edge]) => {
+    const steps = v === to ? 0 : near.has(v) ? chains(ix, v, to, { maxSteps: rest, dist, first: true, after: { late, carried, seen } }).findIndex(Boolean) : -1
+    return { edge, node: v, left: steps < 0 ? null : steps }
+  })
+}
+
+/**
+ * Up to `most` of those to choose from: always one that goes the shortest way, another that gets there, and well-known ones that may not. In order of time,
+ * so that the order gives nothing away.
+ * @param {Index} ix @param {ReturnType<typeof onward>} all @param {number} to
+ */
+export function choices(ix, all, to, most = 6) {
+  const known = (/** @type {{ node: number }} */ c) => (ix.out[c.node]?.length ?? 0) + (ix.in[c.node]?.length ?? 0), open = all.filter(c => c.left !== null).sort((a, b) => /** @type {number} */ (a.left) - /** @type {number} */ (b.left) || known(b) - known(a))
+  const good = open.slice(0, 2), rest = all.filter(c => !good.includes(c)).sort((a, b) => Number((ix.out[b.node]?.length ?? 0) > 0) - Number((ix.out[a.node]?.length ?? 0) > 0) || known(b) - known(a))
+  const end = all.find(c => c.node === to)
+  return [...new Set([...(end ? [end] : []), ...good, ...rest])].slice(0, most).sort((a, b) => (ix.nodes[a.node]?.year ?? 1e9) - (ix.nodes[b.node]?.year ?? 1e9) || a.node - b.node)
 }
 
 /**
@@ -175,6 +216,20 @@ function commonCause(ix, a, b, options) {
 
 /** @param {string} s */
 export const fold = s => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/**
+ * How well a concept's names fit what was typed, or 0. The thing itself comes first, then titles with those words in them, and only
+ * then what goes by some other name like it. What stands in brackets only says which one is meant.
+ * @param {string} q folded @param {string[]} names folded, its title first
+ */
+export function fit(q, names) {
+  let best = 0
+  names.forEach((name, k) => {
+    const s = name === q ? (k ? 9 : 14) : name.startsWith(q + ' ') ? (k ? 1 : 5) : name.startsWith(q) ? (k ? .5 : 3) : ` ${name}`.includes(` ${q}`) ? (k ? .5 : 4) : q.split(' ').every(w => ` ${name}`.includes(` ${w}`)) ? (k ? .3 : 2) : 0
+    if (s > best) best = s
+  })
+  return best
+}
 
 /** How a concept is written in an address. @param {string} title */
 export const slug = title => fold(title.replace(/['’]/g, '').normalize('NFKD').replace(/\p{M}/gu, '')).replace(/[^\p{L}\p{N} ]/gu, '').replace(/ +/g, '-')

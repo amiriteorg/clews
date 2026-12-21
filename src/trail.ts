@@ -78,6 +78,12 @@ export function openTrails(dir: string, graph: Graph, model?: Model): Trails | u
   // Every name, sorted, so that a prefix is one stretch of the list.
   const byName = raw.flatMap(([title, , , , , , aka], i) => [title, ...aka].map((t, k) => ({ name: fold(t), i, k }))).filter(x => x.name).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.k - b.k || a.i - b.i))
   const first = (name: string) => { let lo = 0, hi = byName.length; while (lo < hi) { const mid = (lo + hi) >> 1; byName[mid]!.name < name ? lo = mid + 1 : hi = mid } return lo }
+  // And every name in one string, each concept's title before its others, so that a word in the middle of one is found too.
+  const starts = new Uint32Array(n), titled = new Uint16Array(n); let length = 0
+  const allNames = raw.map((r, i) => { const t = [r[0], ...r[6]].map(s => ` ${fold(s)} `), all = t.join('') + ' \n '; starts[i] = length; titled[i] = t[0]!.length; length += all.length; return all }).join('')
+  /** How much there is to tell of something: what it is tied to here counts for more than how well known it is. */
+  const worth = Float32Array.from({ length: n }, (_, i) => Math.log2(2 + raw[i]![5]) * .5 + Math.log2(1 + start[i + 1]! - start[i]! + back[i + 1]! - back[i]!) * .8)
+  const nameAt = (p: number) => { let lo = 0, hi = n - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; starts[mid]! <= p ? lo = mid : hi = mid - 1 } return lo }
   const known = (t: string) => { const e = exact.get(t); if (e !== undefined) return e; const f = fold(t), x = byName[first(f)]; return x?.name === f ? x.i : -1 }
 
   // Descriptions are matched with the best-known concepts only. That is quicker, and right more often: somebody who describes
@@ -143,10 +149,12 @@ export function openTrails(dir: string, graph: Graph, model?: Model): Trails | u
     size: { concepts: n, leads: m }, field: space.points, star: k => (space.who[k] === undefined ? undefined : place(space.who[k]!)),
     find(text, most = 8) {
       const q = fold(text), scores = new Map<number, number>(); if (!q) return []
+      // The thing itself first, then titles with that word in them, and only then what goes by some other name that begins like it.
+      const rate = (i: number, fit: number) => { const s = worth[i]! + fit; if (s > (scores.get(i) ?? -99)) scores.set(i, s) }
       for (let k = first(q), seen = 0; k < byName.length && byName[k]!.name.startsWith(q) && seen < 5000; k++, seen++) {
-        const { name, i, k: other } = byName[k]!, s = Math.log2(2 + raw[i]![5]) + (name === q ? 8 : 0) - (other ? 1.5 : 0)
-        if (s > (scores.get(i) ?? -1)) scores.set(i, s)
+        const { name, i, k: other } = byName[k]!; rate(i, name === q ? (other ? 9 : 14) : name[q.length] === ' ' ? (other ? 1 : 5) : other ? -2 : 3)
       }
+      for (let p = allNames.indexOf(` ${q} `), seen = 0; p >= 0 && seen < 5000; p = allNames.indexOf(` ${q} `, p + 1), seen++) { const i = nameAt(p), whole = allNames.indexOf('  ', p + 1) - allNames.lastIndexOf('  ', p); rate(i, p - starts[i]! < titled[i]! ? 4 : Math.min(3, 6 * q.length / Math.max(1, whole))) }
       const hits = [...scores].sort((x, y) => y[1] - x[1]).slice(0, most).map(([i]) => i)
       // One word that starts a name is a name being typed. More than that may be a description.
       if (described && hits.length < most && q.length > 3 && (!hits.length || q.includes(' '))) hits.push(...described(text, most).filter(i => !hits.includes(i)).slice(0, most - hits.length))

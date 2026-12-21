@@ -7,7 +7,7 @@ const BOX = { x: .5, y: .4, w: .47, h: .285 }
 const smooth = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t) }
 const nap = ms => new Promise(r => setTimeout(r, ms))
 
-/** @param {any} world @param {() => { headline: string, tale: string, facts: string, name: string }} about what to write on it */
+/** @param {any} world @param {() => { headline: string, tale: string, facts: string, name: string, dare?: string, link?: string }} about what to write on it, and for a thread pulled by hand what to say to a friend */
 export function createShare(world, about) {
   const dialog = document.getElementById('share'), stage = document.getElementById('s-stage'), says = document.getElementById('s-says'), bar = document.getElementById('s-bar')
   const logo = new Image(); logo.src = 'ball.svg'
@@ -46,10 +46,10 @@ export function createShare(world, about) {
     stage.replaceChildren(thing); const clip = ext !== 'png'
     const send = navigator.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches
     buttons(
-      ...(send ? [['Share', () => navigator.share({ files: [file], title: about().headline, url: location.href }).catch(() => {}), true]] : []),
+      ...(send ? [['Share', () => navigator.share({ files: [file], title: about().headline, ...(about().dare && { text: about().dare }), url: about().link ?? location.href }).catch(() => {}), true]] : []),
       [clip ? 'Save clip' : 'Save picture', () => { const a = document.createElement('a'); a.href = link; a.download = file.name; a.click() }, !send],
       ...(clip ? [['Back to the picture', picture]] : kind() ? [['Make a clip', film]] : []),
-      ['Copy link', async b => { b.textContent = await navigator.clipboard.writeText(location.href).then(() => 'Copied', () => 'Copying was blocked'); await nap(1600); b.textContent = 'Copy link' }],
+      [about().dare ? 'Dare a friend' : 'Copy link', async b => { const { dare, link: to } = about(), was = b.textContent; b.textContent = await navigator.clipboard.writeText(dare ? `${dare} ${to}` : location.href).then(() => 'Copied', () => 'Copying was blocked'); await nap(1600); b.textContent = was }],
       ['Close', () => dialog.close()])
   }
   async function picture() {

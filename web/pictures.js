@@ -20,7 +20,7 @@ export async function find(titles) {
 
 async function ask(titles) {
   const get = async query => (await (await fetch(`${API}&${query}`)).json()).query ?? {}
-  const found = new Map(), said = await get(`prop=pageimages&piprop=thumbnail|name&pithumbsize=640&pilicense=free&redirects=1&titles=${encodeURIComponent(titles.join('|'))}`)
+  const found = new Map(), said = await get(`prop=pageimages&piprop=thumbnail|name&pithumbsize=500&pilicense=free&redirects=1&titles=${encodeURIComponent(titles.join('|'))}`)
   // An article can have moved since the graph was made, so its new name is followed back to ours.
   const back = new Map([...(said.normalized ?? []), ...(said.redirects ?? [])].map(r => [r.to, r.from])), ours = t => { for (let k = 0; k < 4 && !titles.includes(t) && back.has(t); k++) t = back.get(t); return t }
   for (const p of said.pages ?? []) if (p.thumbnail && !/\.svg$/i.test(p.pageimage)) found.set(ours(p.title), { src: p.thumbnail.source, file: p.pageimage, by: '', page: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(p.pageimage)}` })

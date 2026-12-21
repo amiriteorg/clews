@@ -14,7 +14,7 @@ import { KINDS } from './extract.ts'
 import { openModel } from './meaning.ts'
 import { readWith, telling, type Read } from './story.ts'
 import { openTrails, type Trails } from './trail.ts'
-import { answer, chains, index, keyOf, slug, slugs, stops, type Graph, type Story } from '../web/search.js'
+import { answer, chains, index, keyOf, onward, slug, slugs, stops, type Graph, type Path, type Story } from '../web/search.js'
 
 const ROOT = fileURLToPath(new URL('../web/', import.meta.url))
 const TYPES: Record<string, string> = {
@@ -79,7 +79,12 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
   }
 
   async function page(req: IncomingMessage, res: ServerResponse, parts: string[]) {
-    const found = lookup(parts)
+    // An address that ends in /pull asks for the chain instead of telling it, and so must its preview.
+    const dare = parts.length === 3 && parts[2] === 'pull', found = lookup(dare ? parts.slice(0, 2) : parts)
+    if (dare && found?.path && found.result.kind === 'forward') {
+      const [a, b] = [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] as const
+      return send(res, 200, 'text/html; charset=utf-8', await shell(req, `Can you get from ${a} to ${b}?`, '/card.png', [a, b], 'Pull the thread yourself, one cause at a time.'), { 'Cache-Control': 'no-cache' })
+    }
     // Where no checked chain exists the page goes looking for one, so its address asks rather than claims.
     const sure = found?.path && found.result.kind !== 'common' && !found.path.leaps.length
     const ends = !sure && trails && [2, 3].includes(parts.length) ? parts.slice(0, 2).map(p => trails!.named(p.replaceAll('-', ' '))) : []
@@ -172,10 +177,19 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     try { save(kept) } catch (e) { console.error('Could not save what was found.', e) } // it is still in memory, and is written with the next find
   }
   let laid = kept.links.length
+  /** The chain through these titles, by the rules anyone who pulls a thread is held to. */
+  function pulled(a: number, b: number, titles: unknown[]): Path | null {
+    const edges: number[] = []; if (titles[0] !== ix.nodes[a]!.title || titles.at(-1) !== ix.nodes[b]!.title) return null
+    for (const t of titles.slice(1)) { const next = onward(ix, a, edges, b, { look: 0 }).find(c => ix.nodes[c.node]!.title === t); if (!next) return null; edges.push(next.edge) }
+    return { edges, leaps: [], cost: 0 }
+  }
 
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     if (!trails) throw new Refusal(503, 'This server has no leads to follow.')
-    if (url.pathname === '/api/find' && req.method === 'GET') return json(res, await inTurn(req, () => trails.find((url.searchParams.get('q') ?? '').slice(0, 100))))
+    if (url.pathname === '/api/find' && req.method === 'GET') {
+      const q = (url.searchParams.get('q') ?? '').slice(0, 100), exact = url.searchParams.has('exact')
+      return json(res, await inTurn(req, () => (exact ? [trails!.named(q)].filter(Boolean) : trails!.find(q))))
+    }
     if (url.pathname === '/api/star' && req.method === 'GET') {
       const one = trails.star(Number(url.searchParams.get('k') ?? -1)); if (!one) throw new Refusal(404, 'Nothing there.')
       return json(res, one)
@@ -188,14 +202,16 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     }
     if (url.pathname === '/api/story' && req.method === 'POST') {
       if (!read) throw new Refusal(503, 'This server has no model to read chains with.')
-      const { from, to, steps, not } = await asked(req)
+      const { from, to, steps, not, path } = await asked(req)
       if (![from, to].every(t => typeof t === 'string' && t.length <= 200)) throw new Refusal(400, 'Two names are needed.')
       if (stale && kept.links.length !== laid) catchUp()
       const [a, b] = [from, to].map(t => { const i = names.get(slug(t)); return i !== undefined && ix.nodes[i]!.title === t ? i : -1 }) as [number, number]
       if (a < 0 || b < 0) return json(res, [])
       const pairs = new Set((Array.isArray(not) ? not : []).slice(0, 50).filter(p => typeof p === 'string')), banned = new Set(ix.edges.flatMap((e, i) => (pairs.has(`${ix.nodes[e.from]!.title}\n${ix.nodes[e.to]!.title}`) ? [i] : [])))
       // The likeliest few of different lengths, and the length that was asked for. Only chains of our own making are read, so this can't be used as somebody's free model either.
-      const all = await inTurn(req, () => chains(ix, a, b, { banned })), likely = all.flatMap(p => (p ? [p] : [])).sort((x, y) => x.cost - y.cost).slice(0, 4), wanted = all[Number(steps) || 0]
+      // Or the one somebody pulled by hand, as long as every step of it could be pulled.
+      const own = Array.isArray(path) ? pulled(a, b, path.slice(0, 12)) : null; if (Array.isArray(path) && !own) return json(res, [])
+      const all = own ? [own] : await inTurn(req, () => chains(ix, a, b, { banned })), likely = all.flatMap(p => (p ? [p] : [])).sort((x, y) => x.cost - y.cost).slice(0, 4), wanted = own ?? all[Number(steps) || 0]
       if (wanted && !likely.includes(wanted)) likely.push(wanted)
       const open = likely.filter(p => p.edges.length > 1 && !told.has(keyOf(ix, p))), key = open.map(p => keyOf(ix, p)).join('\n\n')
       if (open.length) {

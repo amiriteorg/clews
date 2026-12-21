@@ -1,13 +1,17 @@
-import { along, answer, chains, fold, index, slug, slugs, verb, yearText } from './search.js'
+import { along, answer, chains, fold, index, keyOf, slug, slugs, verb, yearText } from './search.js'
 import { BESIDE_IT, createWorld } from './world.js'
 import { createOwn } from './own.js'
+import { spread } from './spread.js'
+import { find, shades } from './pictures.js'
+import { createShare } from './share.js'
 
 const $ = id => document.getElementById(id)
 /**
  * What the app's own server can do, or undefined when the page is opened as a plain file.
  * 'fixed': the checked graph only. 'leads': also follows leads from all of Wikipedia. 'checks': and checks them with its own model.
  */
-const server = document.querySelector('meta[name=clews-server]')?.content, follows = server === 'leads' || server === 'checks'
+const server = document.querySelector('meta[name=clews-server]')?.content; let follows = server === 'leads' || server === 'checks'
+const later = ms => new Promise(r => setTimeout(r, ms))
 
 /** Build an element. Strings become text nodes, so graph data can never turn into markup. */
 function el(tag, props = {}, ...children) {
@@ -25,9 +29,15 @@ async function call(path, body) {
   return reply
 }
 
-async function start(base) {
+/** How believable a chain is, in words, by what the model that read it whole gave it. */
+const VERDICTS = ['', 'Nonsense made of true parts', 'Far-fetched', 'A stretch', 'Holds up', 'Convincing']
+
+async function start(base, cases) {
   const world = createWorld($('world'), $('words'), { onPoint: point, onMove: beside, onStar: star })
-  const lib = follows ? await import('./read/browser.js') : null
+  let summary = null; const share = createShare(world, () => summary)
+  // A connection can drop for a moment: ask again, and if that fails too, go on with the checked graph alone.
+  const lib = follows ? await import('./read/browser.js').catch(() => later(700).then(() => import('./read/browser.js?again'))).catch(() => null) : null
+  follows &&= !!lib
   const own = follows ? createOwn(() => { mine = lib.empty(); layers(); run() }) : null
   /** On top of the shared graph: links this visitor's own model has checked, and links nobody has, which last until the page closes. */
   let mine = (await own?.load()) ?? lib?.empty(), loose = lib?.empty()
@@ -51,9 +61,12 @@ async function start(base) {
   $('n-nodes').textContent = base.nodes.length.toLocaleString('en')
 
   /** The case: two titles, a wanted length (0 for the shortest), the links the visitor has thrown out, and what is known of ends the graph lacks. */
-  const state = { from: '', to: '', steps: 0, banned: new Set(), not: new Set() }, places = new Map()
+  const state = { from: '', to: '', steps: 0, auto: true, banned: new Set(), not: new Set() }, places = new Map()
+  /** What a model made of whole chains, by keyOf(): the chosen cases, and what the server has read since. */
+  const told = new Map(cases.map(({ path, open, ...story }) => [path.join('\n'), story])), heard = new Map()
   const place = title => ix.nodes[byTitle.get(title)] ?? places.get(title) ?? { title, year: null }
-  function set(side, title) { state[side] = title; state.steps = 0; state.banned.clear(); state.not.clear(); scrollTo(0, 0); run() }
+  function open(from, to, steps = 0) { Object.assign(state, { from, to, steps }); state.banned.clear(); state.not.clear(); scrollTo(0, 0); return run() }
+  const set = (side, title) => open(...(side === 'from' ? [title, state.to] : [state.from, title]))
 
   // ---- Finding a concept by any of its names: the graph's own at once, the rest of Wikipedia's a moment later ----
   function matches(text) {
@@ -102,6 +115,15 @@ async function start(base) {
       else if (e.key === 'Escape') { close(); restore() }
     })
   }
+  // On a phone the keyboard covers the lower half, where the question lies. While a name is being typed the question goes to
+  // the top with its suggestions below it, and there is nothing else to scroll to, so the page can't run off along the thread.
+  const typing = on => {
+    if (document.body.classList.contains('typing') === on) return
+    document.body.classList.toggle('typing', on); scrollTo(0, 0)
+    if (!on) { measure(); track(); setTimeout(() => { if (!document.body.classList.contains('typing') && scrollY < 80) scrollTo(0, 0) }, 350) }
+  }
+  $('ask').addEventListener('focusin', () => { if (!aside.matches) { halt(); pin(null); typing(true) } })
+  $('ask').addEventListener('focusout', () => setTimeout(() => { if (!$('ask').contains(document.activeElement)) typing(false) }))
   picker($('from'), $('from-list'), 'from')
   picker($('to'), $('to-list'), 'to')
   // A phone that brings a page back can put the empty form it remembered over the names. They are always those of the case.
@@ -112,17 +134,31 @@ async function start(base) {
   $('swap').addEventListener('click', () => { [state.from, state.to] = [state.to, state.from]; state.steps = 0; run() })
   $('surprise').addEventListener('click', surprise)
   $('ride').addEventListener('click', () => ride(0))
-  $('halt').addEventListener('click', () => riding ? halt() : ride(at >= last() - .2 ? 0 : Math.round(at)))
+  $('halt').addEventListener('click', () => riding ? halt() : ride(Math.round(at)))
   $('prev').addEventListener('click', () => ride(Math.max(0, Math.ceil(at - .3) - 1), true))
   $('next').addEventListener('click', () => ride(Math.min(last(), Math.floor(at + .3) + 1), true))
   $('rail').addEventListener('input', () => { halt(); const s = Number($('rail').value), k = Math.min(last() - 1, Math.floor(s)), a = spotOf(k); scrollTo(0, a + (spotOf(k + 1) - a) * (s - k)) })
   addEventListener('keydown', e => {
-    if ($('player').inert || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, dialog, button, a')) return
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, dialog, button, a')) return
+    if (e.key === 'Escape' && pinned !== null) return pin(null)
+    if ($('player').inert) return
     const press = { ArrowRight: 'next', ArrowLeft: 'prev', ' ': 'halt' }[e.key]; if (press) { e.preventDefault(); $(press).click() }
   })
 
-  /** A pair far enough apart to be interesting, and known well enough to be recognised. */
+  /** Cases this visitor has had, so that they don't come round again while there are others. */
+  const had = new Set((() => { try { return JSON.parse(localStorage.getItem('clews-had')) ?? [] } catch { return [] } })())
+  /** Open one of the chosen cases, if there is one of this sort. */
+  function open1(fit) {
+    const good = cases.filter(c => fit(c) && !(c.path[0] === state.from && c.path.at(-1) === state.to) && byTitle.has(c.path[0]) && byTitle.has(c.path.at(-1))), fresh = good.filter(c => !had.has(c.path.join('\n'))), from = fresh.length ? fresh : good
+    const c = from[Math.floor(Math.random() * from.length)]; if (!c) return false
+    if (!fresh.length) had.clear()
+    had.add(c.path.join('\n')); try { localStorage.setItem('clews-had', JSON.stringify([...had])) } catch {}
+    open(c.path[0], c.path.at(-1), c.path.length - 1)
+    return true
+  }
+  /** One of the chosen cases, or without them a pair far enough apart to be interesting, and known well enough to be recognised. */
   function surprise() {
+    if (open1(() => true)) return
     const known = ix.nodes.flatMap((n, i) => (degree[i] >= 6 && n.kind !== 'phenomenon' && n.year !== null ? [i] : [])), pick = () => known[Math.floor(Math.random() * known.length)]
     let best = null
     for (let k = 0; k < 400 && known.length; k++) {
@@ -134,51 +170,92 @@ async function start(base) {
       if (steps >= 4) break
     }
     if (!best) return $('answer').replaceChildren('The graph is too small to find a chain yet.')
-    ;[state.from, state.to] = best.map(i => ix.nodes[i].title); state.steps = 0; state.banned.clear(); state.not.clear(); scrollTo(0, 0); run()
+    open(...best.map(i => ix.nodes[i].title))
   }
 
   // ---- The answer: the form is the sentence, so only the verb and what follows it change ----
   function say(verb, headline, ...rest) {
     for (const [id, text] of [['from', state.from], ['to', state.to]]) { $(id).value = $(id).defaultValue = text; $(id).style.setProperty('--n', Math.max(9, text.length)) }
+    $('ask').style.setProperty('--all', Math.max(24, state.from.length + state.to.length + verb.length + 3))
     $('verb').textContent = verb; $('answer').replaceChildren(el('h2', { className: 'sr' }, headline), ...rest.filter(Boolean))
-    $('more').replaceChildren(); $('steps').replaceChildren(); $('ride').hidden = true; halt()
+    $('more').replaceChildren(); $('steps').replaceChildren(); $('finale').hidden = $('ride').hidden = true; halt()
   }
 
   let search = null // the search under way, so that a new case can stop it
-  function run(turned = '') {
+  async function run(turned = '') {
     search?.abort(); search = null
     const { from: A, to: B, banned } = state
     if (!A || !B) return say('led to', 'Pick two things')
     if (A === B) { say('is', 'That is the same thing twice', note('Pick something else for one of them.')); return show([], [place(A)]) }
     const a = byTitle.get(A), b = byTitle.get(B), known = a !== undefined && b !== undefined
-    const found = known ? answer(ix, a, b, state.steps, { banned }) : null, strict = found?.path && found.result.kind !== 'common' && !found.path.leaps.length
+    const find = () => (known ? answer(ix, a, b, state.steps, { banned, told }) : null), found = find(), strict = found?.path && found.result.kind !== 'common' && !found.path.leaps.length
     // A chain that has been checked comes first, then a lead from the rest of Wikipedia, and only then a leap or a shared cause.
     if (!strict && follows && !turned) return follow(A, B, found)
-    if (!found) { say('has no known thread to', `No chain of causes joins ${A} and ${B}`, note('Nothing in Wikipedia hints at one.')); show([], [place(A), place(B)]); return setAddress() }
-    settle(found, turned)
+    if (!found) { say('has no known thread to', `No chain of causes joins ${A} and ${B}`, note('Nothing in Wikipedia hints at one.')); elsewhere(a, b); show([], [place(A), place(B)]); return setAddress() }
+    // A chain that has been read before is known at once. A new one is shown while it is being read.
+    state.auto = !state.steps; const mine = turnOf = {}
+    if (strict && state.auto) await Promise.race([hear(), new Promise(r => setTimeout(r, 350))])
+    if (turnOf === mine) settle(find(), turned)
+  }
+
+  let turnOf = null, reading = false // which case is being answered, and whether the server is reading it
+  /** Have the server read the likeliest chains of this case whole. */
+  async function hear() {
+    if (server !== 'checks') return
+    const q = { from: state.from, to: state.to, steps: state.auto ? 0 : state.steps, not: [...state.banned].map(i => pair(ix.nodes[ix.edges[i].from].title, ix.nodes[ix.edges[i].to].title)) }, key = JSON.stringify(q)
+    // Whoever asks again while it is being read waits for the same reading.
+    if (!heard.has(key)) heard.set(key, call('/api/story', q).then(all => { for (const { path, ...story } of all) told.set(path.join('\n'), story) }, () => { heard.delete(key) }))
+    await heard.get(key)
+  }
+  /** Once it has read them, show what it made of this one, or a better one if it found one and nobody has begun to read. */
+  async function listen(path) {
+    const mine = turnOf = {}, key = keyOf(ix, path)
+    if (!told.has(key) && server === 'checks') { reading = true; verdict(path); await hear(); if (turnOf !== mine) return; reading = false }
+    const a = byTitle.get(state.from), b = byTitle.get(state.to), better = state.auto ? answer(ix, a, b, 0, { banned: state.banned, told }) : null
+    if (better?.path && keyOf(ix, better.path) !== key && scrollY < 40 && pinned === null && (told.get(keyOf(ix, better.path))?.whole ?? 0) > (told.get(key)?.whole ?? 0)) return settle(better)
+    verdict(path)
+  }
+  /** What is known of the whole chain: a word beside its length, a note where it is thin, and its tale at the end. */
+  function verdict(path) {
+    const story = told.get(keyOf(ix, path)), all = along(ix, path).map(i => ix.nodes[i])
+    const box = $('verdict'); if (box) { box.textContent = story ? VERDICTS[story.whole] : reading ? 'Reading it whole…' : ''; box.className = story ? 'known' : ''; box.title = story ? 'What a model made of the chain as a whole' : '' }
+    document.querySelectorAll('#steps .loose').forEach(e => e.remove())
+    story?.carry.forEach((v, k) => { if (v < 2) $('steps').querySelector(`li:nth-child(${k + 2}) .about, li:nth-child(${k + 2}) h3`)?.after(el('p', { className: 'loose' }, v ? 'The thread is thin here: what brought this about isn’t quite what it went on to do.' : 'The thread hangs by a hair here: what brought this about has little to do with what it went on to do.')) })
+    document.querySelectorAll('#steps li').forEach(li => { const about = li.querySelector('.about'), loose = li.querySelector('.loose'); if (about && loose) about.after(loose) })
+    finale(path, story, all); measure(); soon()
   }
 
   function settle(found, turned = '') {
     const { result: r, path, steps: n, lengths, headline } = found, { from: A, to: B, banned } = state
     // Causes only run one way, so the sentence is turned round until it is true.
-    if (r.kind === 'backward') { [state.from, state.to] = [B, A]; return run(`Turned round: no chain of causes goes from ${A} to ${B}.`) }
-    state.steps = n
+    if (r.kind === 'backward') { [state.from, state.to] = [B, A]; state.steps = 0; return run(`Turned round: no chain of causes goes from ${A} to ${B}.`) }
+    state.steps = n; reading = false
     const paths = r.kind === 'none' ? [] : r.kind === 'common' ? [r.toA, r.toB] : [path], leap = path?.leaps.length > 0
     const evidence = paths.flatMap(p => p.edges.map(i => ix.edges[i].evidence[0])), open = evidence.filter(v => v.lead).length
     if (r.kind === 'none') say('has no known thread to', headline, note('Not in either direction, and nothing found led to both.'))
     else if (r.kind === 'common') say('didn’t lead to', headline, note(`But ${ix.nodes[r.root].title} led to both.`))
     else say(open ? 'may have led to' : verb(ix, path), open ? `${A} may have led to ${B}, by ${count(open, 'unchecked link')}` : headline,
-      el('p', { className: 'lengths' }, 'in ', ...lengths.map(k => button(String(k), () => { state.steps = k; run(turned) }, { 'aria-pressed': String(k === n), 'aria-label': `${k} steps` })), n === 1 ? ' step' : ' steps'),
+      el('p', { className: 'lengths' }, 'in ', ...lengths.map(k => button(String(k), () => { state.steps = k; run(turned) }, { 'aria-pressed': String(k === n), 'aria-label': `${k} steps` })), n === 1 ? ' step' : ' steps', aside.matches ? ' \u2003' : '', el('span', { id: 'verdict' })),
       turned && note(turned), leap && note('No strict chain exists. The dashed step goes on through something general or already established, which the step before affected but didn’t bring about.'))
+    // On a phone the verdict stands beside the verb, so that nothing moves when it arrives.
+    if (!aside.matches && $('verdict')) $('verb').append($('verdict'))
     if (open) $('answer').append(note(`${open === evidence.length ? 'Nobody has checked these links' : `The ${open === 1 ? 'dotted link hasn’t' : 'dotted links haven’t'} been checked`}. About half of such leads hold up, so read each quote, or have a model check them.`))
     if (open) $('more').append(button('Check with your model', () => own.open(run)))
-    if (evidence.some(v => v.mine)) $('answer').append(note('Your model checked some of these links. They exist only in this browser.'))
+    if (evidence.some(v => v.mine) && own?.connected()) $('answer').append(note('Your model checked some of these links. They exist only in this browser.'))
     if (banned.size) $('more').append(button(`Restore ${count(banned.size, 'rejected link')}`, () => { banned.clear(); run() }))
-    if (r.kind === 'forward') $('more').append(server ? sharer() : copier('Copy chain', () => along(ix, path).map(i => ix.nodes[i].title).join(' → ')))
+    if (r.kind === 'none') elsewhere(byTitle.get(A), byTitle.get(B))
     $('steps').replaceChildren(...paths.map(chainList)); $('ride').hidden = !paths.length
     show(paths.map(p => ({ nodes: along(ix, p), leaps: p.leaps, leads: p.edges.flatMap((i, k) => (ix.edges[i].evidence[0].lead ? [k] : [])) })), [place(A), place(B)])
     setAddress(open ? `${A} may have led to ${B}` : headline)
+    if (r.kind === 'forward') picture(path)
+    if (r.kind === 'forward') open || leap || path.edges.length < 2 ? verdict(path) : listen(path)
   }
+  /** Where one thread ends, others begin: good ones from the same two things. */
+  function elsewhere(a, b) {
+    if (a !== undefined && ix.out[a].length) $('more').append(button(`What did ${short(ix.nodes[a].title)} lead to?`, () => beyond(a, true) || pin(a)))
+    if (b !== undefined && ix.in[b].length) $('more').append(button(`What led to ${short(ix.nodes[b].title)}?`, () => beyond(b, false) || pin(b)))
+  }
+  const short = t => (t.length > 26 ? `${t.slice(0, 24)}…` : t)
 
   // ---- Following leads: out goes the thread, each link is checked against its sentence, and what doesn't hold snaps ----
   async function follow(A, B, fallback) {
@@ -188,10 +265,10 @@ async function start(base) {
     say(judge ? 'may have led to' : 'to', `Looking for a chain from ${A} to ${B}`, log); show([], [place(A), place(B)]); setAddress()
     if (judge) $('more').append(button('Stop', () => { stop.abort(); search = null; end(false) }))
     const end = found => {
-      if (found) { layers(); const now = answer(ix, byTitle.get(A), byTitle.get(B), 0); if (now.path && now.result.kind === 'forward') return settle(now) }
+      if (found) { layers(); const now = answer(ix, byTitle.get(A), byTitle.get(B), 0, { told }); if (now.path && now.result.kind === 'forward') return settle(now) }
       if (fallback) return settle(fallback)
       say('has no known thread to', `No chain of causes joins ${A} and ${B}`, note(tried ? 'The trail went cold. What you see is as far as the evidence holds.' : 'Nothing in Wikipedia hints at one.'))
-      if (!tried) show([], [place(A), place(B)])
+      elsewhere(byTitle.get(A), byTitle.get(B)); if (!tried) show([], [place(A), place(B)])
     }
     // Verdicts can come faster than anyone could follow, so they are drawn one after another.
     let free = 0, tried = false, spent = ''
@@ -237,16 +314,27 @@ async function start(base) {
    * below it, stays while its part of the page scrolls by, and dissolves at the edge as the next one takes its place.
    */
   const aside = matchMedia(BESIDE_IT)
-  let lists = [], view = { H: innerHeight, low: false, edge: 0 }, at = 0
+  let lists = [], view = { H: innerHeight, low: false, edge: 0 }, at = 0, room = 0, roomy = 0
+  /** The least of the window that is ever in view. Safari lays its toolbar over the page and still counts what is behind it, so the smallest honest measure wins. */
+  function inView() {
+    if (roomy !== innerWidth) { roomy = innerWidth; room = Infinity }
+    if (document.body.classList.contains('typing')) return room // the keyboard is not the window
+    const phone = /iPhone/.test(navigator.userAgent) && !navigator.standalone && innerHeight > innerWidth
+    room = Math.min(room, $('small').offsetHeight || innerHeight, innerHeight, $('window').offsetHeight || innerHeight, phone ? screen.height * .85 : Infinity)
+    document.documentElement.style.setProperty('--fit', `${room}px`)
+    return room
+  }
   function measure() {
-    const low = !aside.matches, H = low ? $('small').offsetHeight || innerHeight : innerHeight, edge = H * (low && innerWidth >= 640 ? .58 : .47) // a tablet has room for more of the scene
+    const low = !aside.matches, H = low ? inView() : innerHeight, edge = H * (low && innerWidth >= 640 ? .58 : .47) // a tablet has room for more of the scene
     view = { H, low, edge }
-    if (low) { const bar = document.querySelector('#hero > .bar'), from = bar.offsetTop + bar.offsetHeight + 24; world.fitBetween(Math.min(from, H - 190), H - 16) }
+    const head = document.querySelector('header'), foot = $('case').offsetTop
+    world.fitBetween(head.offsetHeight, Math.max(head.offsetHeight + 130, foot))
     lists = [...document.querySelectorAll('#steps ol')].map(box => ({ box, steps: [...box.children].map(li => { const card = li.firstChild, h = card.offsetHeight, rest = Math.max(H * .28, Math.min(edge, H - h - 70)); card.style.top = low ? `${rest}px` : ''; card.style.setProperty('--cut', '0px'); return { li, card, h, rest } }) }))
   }
   /** Each step holds the camera at its cause while it is read, then sends it along the thread to the next one. */
   function track() {
     const { H, low, edge } = view, eye = low ? edge : H * .5
+    if (pinned !== null && Math.abs(scrollY - pinnedAt) > 60) pin(null) // reading on lets go of what was picked
     let trip = null, brink = edge
     lists.forEach(({ box, steps }, t) => {
       const b = box.getBoundingClientRect()
@@ -260,17 +348,41 @@ async function start(base) {
       })
       if (!trip || near > trip.near) { trip = { t, s: Math.min(s, steps.length - 1), near }; brink = Math.max(line, b.top) }
     })
+    // The question makes way as the reading starts, and the ending takes its place.
+    const gone = Math.max(0, Math.min(1, scrollY / (H * (low ? .24 : .42)))), final = !$('finale').hidden && $('finale').getBoundingClientRect().top < H * .55
+    $('hero').style.opacity = 1 - gone * gone; document.body.classList.toggle('reading', trip?.near > .04); document.body.classList.toggle('ending', final)
+    if (final) { const sum = $('finale').firstChild; world.finish(true, document.querySelector('header').offsetHeight, H - sum.offsetHeight - 40) } else world.finish(false)
+    // Past the ending the scene goes up with its words, so that they never slide over it.
+    const past = final ? Math.max(0, H - $('finale').getBoundingClientRect().bottom) : 0; $('space').style.translate = past ? `0 ${-past}px` : ''
     if (low) {
-      const gone = Math.max(0, Math.min(1, scrollY / (H * .42)))
-      $('hero').style.opacity = document.querySelector('header').style.opacity = 1 - gone * gone
+      document.querySelector('header').style.opacity = 1 - gone * gone
       $('shelf').style.visibility = trip ? 'visible' : 'hidden'; $('shelf').style.translate = `0 ${brink}px`
       for (const { steps } of lists) for (const { card } of steps) { const y = card.getBoundingClientRect().top; if (y < H) card.style.setProperty('--cut', `${Math.max(0, brink - y)}px`) }
-    } else if ($('hero').style.opacity) $('hero').style.opacity = document.querySelector('header').style.opacity = ''
+    } else document.querySelector('header').style.opacity = ''
     // The player shows once the reader is on the thread, and its rail follows them.
-    const on = !!trip && lists.length === 1 && trip.near > .6; if (trip) at = trip.s
+    const on = !!trip && lists.length === 1 && trip.near > .6 && pinned === null; if (trip) at = trip.s
     if ($('player').inert === on) $('player').inert = !on
     if (on) { const rail = $('rail'), n = last(); rail.max = n; if (document.activeElement !== rail || riding || !rail.matches(':active')) rail.value = at; $('done').style.scale = `${Math.max(.0001, at / n)} 1`; rail.setAttribute('aria-valuetext', lists[0].steps[Math.round(at)].card.querySelector('h3').textContent) }
+    if (trip) fetchNear()
     world.travel(trip && { ...trip, low: low ? Math.max(.2, Math.min(H, brink) / H) : 0 })
+  }
+  // ---- Pictures: each stop's own, fetched a little before the reader gets there ----
+  let credits = new Map()
+  async function picture(path) {
+    if (navigator.connection?.saveData) return
+    const titles = along(ix, path).map(i => ix.nodes[i].title), found = await find(titles); credits = found
+    if (!lists.length) return
+    document.querySelectorAll('#steps li').forEach((li, k) => { const f = found.get(titles[k]); if (f && !li.querySelector('.credit')) li.firstChild.append(el('p', { className: 'credit' }, 'Picture: ', el('a', { href: f.page }, f.by))) })
+    measure(); fetchNear()
+  }
+  const fetched = new Set()
+  /** The pictures of this stop and the next two. The scene keeps those it has. */
+  function fetchNear() {
+    if (!lists[0] || lists.length > 1) return
+    for (const { card } of lists[0].steps.slice(Math.max(0, Math.floor(at)), Math.floor(at) + 3)) {
+      const title = card.querySelector('h3').textContent, f = credits.get(title); if (!f || fetched.has(title)) continue
+      fetched.add(title); shades(f.src).then(p => world.hang(title, p)).catch(() => fetched.delete(title))
+    }
   }
   let due = 0
   const soon = () => { due ||= requestAnimationFrame(() => { due = 0; track() }) }
@@ -289,7 +401,7 @@ async function start(base) {
   function halt() { cancelAnimationFrame(riding); riding = 0; playing(false) }
   /** Go to a stop and on from there, or only to it. */
   function ride(from, only = false) {
-    const steps = lists[0]?.steps ?? [], cards = steps.map(s => s.card), place = card => spotOf(cards.indexOf(card)); let stop = from
+    const steps = lists[0]?.steps ?? [], cards = [...steps.map(s => s.card), ...(only || $('finale').hidden ? [] : [$('finale')])], place = card => (card === $('finale') ? card.offsetTop + card.offsetHeight - innerHeight : spotOf(cards.indexOf(card))); let stop = from
     halt()
     if (!cards[from]) return
     // Someone who asked for less motion is taken to the first cause and reads on by scrolling.
@@ -309,21 +421,32 @@ async function start(base) {
   }
   for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(type, e => { if (riding && !e.target.closest?.('#player') && !(type === 'keydown' && [' ', 'ArrowLeft', 'ArrowRight'].includes(e.key))) halt() }, { passive: true })
 
-  // ---- The card beside a point ----
-  let pinned = null
-  function pin(node, x = 0, y = 0) { pinned = node; $('tip').hidden = node === null; if (node !== null) card(node, x, y, true) }
-  const card = (i, x, y, open) => describe(ix.nodes[i], [when(ix.nodes[i]), count(degree[i], 'link')].join(', '), x, y, open)
-  function describe(n, facts, x, y, open) {
+  // ---- The card of a point: beside it while pointing, at the foot of the scene once picked ----
+  let pinned = null, pinnedAt = 0
+  /** Pick something. It stays where it is in the ball, and everything it led to and came from lights up. */
+  function pin(node) {
+    const was = pinned; pinned = node; pinnedAt = scrollY; halt()
+    $('tip').hidden = node === null; document.body.classList.toggle('picked', node !== null)
+    if (node === null) world.select(-1)
+    else if (node >= 0) {
+      const after = spread(ix, node), before = spread(ix, node, true), [led, came] = [after, before].map(t => t.step.filter(d => d > 0).length), many = n => n.toLocaleString('en')
+      describe(ix.nodes[node], when(ix.nodes[node]), 0, 0, true, el('p', {}, el('b', {}, led ? `Led to ${many(led)}` : 'Led to nothing yet'), came ? ` and came from ${many(came)}` : ', and came from nothing here'), degree[node] > 3 && button('Follow its best thread', () => beyond(node, ix.out[node].length >= ix.in[node].length) || beyond(node, ix.out[node].length < ix.in[node].length), { className: 'best' }))
+      world.select(node, after, before)
+    } else world.select(-1)
+    if ((was === null) !== (node === null)) soon()
+  }
+  const card = (i, x, y) => describe(ix.nodes[i], [when(ix.nodes[i]), count(degree[i], 'link')].join(', '), x, y, false)
+  function describe(n, facts, x, y, open, ...rest) {
     const tip = $('tip')
     tip.hidden = false; tip.classList.toggle('open', open)
-    tip.replaceChildren(el('b', {}, n.title), el('span', {}, facts), n.about ? el('span', {}, n.about) : '',
-      open ? el('div', {}, button('From here', () => set('from', n.title)), button('To here', () => set('to', n.title))) : '')
+    tip.replaceChildren(el('b', {}, n.title), el('span', {}, facts), n.about ? el('span', {}, n.about) : '', ...rest.filter(Boolean),
+      open ? el('div', {}, button('From here', () => set('from', n.title)), button('To here', () => set('to', n.title)), button('Close', () => pin(null))) : '')
     size = [tip.offsetWidth, tip.offsetHeight]; beside(x, y)
   }
   let size = [0, 0]
   /** Keep the card beside its point while the camera moves. */
   function beside(x, y) {
-    spot = [x, y]
+    spot = [x, y]; if (pinned !== null) return
     const [w, h] = size, top = y + 20 + h > innerHeight - 10 ? Math.max(10, y - 20 - h) : y + 20
     $('tip').style.translate = `${Math.max(10, Math.min(innerWidth - w - 10, x - w / 2))}px ${top}px`
   }
@@ -334,27 +457,14 @@ async function start(base) {
     const now = ++wanted; spot = [x, y]
     if (!stars.has(k)) stars.set(k, await call(`/api/star?k=${k}`).catch(() => null))
     const p = stars.get(k); if (!p || now !== wanted) return
-    places.set(p.title, p); if (press) pinned = -1
+    places.set(p.title, p); if (press) pin(-1)
     describe(p, when(p), ...spot, press)
   }
   let spot = [0, 0]
   function point(i, x, y, press) {
     wanted++
-    if (press) pin(i < 0 ? null : i, x, y)
-    else if (pinned === null) i < 0 ? ($('tip').hidden = true) : card(i, x, y, false)
-  }
-
-  /** A phone's own share sheet where there is one, the clipboard elsewhere. */
-  function sharer() {
-    if (!navigator.share || !matchMedia('(pointer: coarse)').matches) return copier('Copy link', () => location.href)
-    return button('Share', () => navigator.share({ title: document.title, url: location.href }).catch(() => {}))
-  }
-  function copier(label, text) {
-    const b = button(label, async () => {
-      b.textContent = await navigator.clipboard.writeText(text()).then(() => 'Copied', () => 'Copying was blocked')
-      setTimeout(() => { b.textContent = label }, 1600)
-    })
-    return b
+    if (press) pin(i < 0 ? null : i)
+    else if (pinned === null) i < 0 ? ($('tip').hidden = true) : card(i, x, y)
   }
 
   const VERB = { caused: 'Caused', enabled: 'Made possible', contributed: 'Contributed to', weakened: 'Weakened' }
@@ -370,40 +480,49 @@ async function start(base) {
     const step = (i, ...rest) => { const n = ix.nodes[i]; return el('li', {}, el('div', {}, el('time', {}, when(n)), el('h3', {}, el('a', { href: wiki(n.title) }, n.title)), n.about && el('p', { className: 'about' }, n.about), ...rest)) }
     return el('ol', {}, ...path.edges.map((i, k) => {
       const e = ix.edges[i], v = e.evidence[0], [article, rev] = ix.articles[v.article], next = ix.nodes[e.to].title, how = v.how.replace(/[.\s]+$/, '')
-      const reject = () => { if (v.lead) { state.not.add(leadIds.get(pair(ix.nodes[e.from].title, next))); loose.links = loose.links.filter(l => pair(l.cause, l.effect) !== pair(ix.nodes[e.from].title, next)); layers() } else state.banned.add(i); scrollTo(0, 0); run() }
+      const reject = () => { if (v.lead) { state.not.add(leadIds.get(pair(ix.nodes[e.from].title, next))); loose.links = loose.links.filter(l => pair(l.cause, l.effect) !== pair(ix.nodes[e.from].title, next)); layers() } else state.banned.add(i); state.steps = 0; scrollTo(0, 0); run() }
       return step(e.from,
         el('p', { className: 'how' }, el('b', {}, v.lead ? { caused: 'May have caused', enabled: 'May have made possible', contributed: 'May have contributed to', weakened: 'May have weakened' }[v.relation] : VERB[v.relation] ?? 'Led to', path.leaps.includes(k) ? ' (a leap)' : ''), ` ${next}${how ? `: ${how}` : ''}`),
         el('blockquote', {}, /^["“]/.test(v.quote) ? v.quote : `“${v.quote}”`),
         el('div', { className: 'source' },
-          el('span', {}, 'From ', el('a', { href: rev ? `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(article)}&oldid=${rev}` : wiki(article) }, article), e.evidence.length > 1 ? ` and ${count(e.evidence.length - 1, 'other article')}` : '', v.lead ? ', not checked' : v.mine ? ', checked by your model' : ''),
+          el('span', {}, 'From ', el('a', { href: rev ? `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(article)}&oldid=${rev}` : wiki(article) }, article), e.evidence.length > 1 ? ` and ${count(e.evidence.length - 1, 'other article')}` : '', v.lead ? ', not checked' : v.mine ? (own?.connected() ? ', checked by your model' : ', checked just now') : ''),
           button('I don’t buy it, find another way', reject)))
-    }), step(ix.edges[path.edges.at(-1)].to, ending(path)))
+    }), step(ix.edges[path.edges.at(-1)].to))
   }
 
-  /** Where a case ends, the next begins. */
-  function ending(path) {
-    const all = along(ix, path), a = all[0], b = all.at(-1), years = (ix.nodes[b].year ?? 0) - (ix.nodes[a].year ?? 0), dated = ix.nodes[a].year !== null && ix.nodes[b].year !== null
-    const on = (label, near, pick) => near.length > 2 && button(label, () => pick() || surprise(), {})
-    return el('div', { className: 'end' }, el('p', { className: 'how' }, el('b', {}, count(path.edges.length, 'step')), dated && years > 0 ? `, ${count(years, 'year')}.` : '.'),
-      el('div', { className: 'bar' }, on('What came next?', ix.out[b], () => beyond(b, true)), on('What came before?', ix.in[a], () => beyond(a, false)), ix.out[a].length > 2 && el('a', { href: `${server ? 'see' : 'see.html'}#after/${slug(ix.nodes[a].title)}` }, 'All it led to'), button('Random case', surprise), server && sharer()))
+  /** The ending: the ball again, with the whole thread alight in it, the story in one sentence, and somewhere to go next. */
+  function finale(path, story, all) {
+    const ids = along(ix, path), a = ids[0], b = ids.at(-1), [first, final] = [all[0], all.at(-1)], years = first.year !== null && final.year !== null ? final.year - first.year : 0
+    const on = (label, near, pick) => near.length > 2 && button(label, () => pick() || surprise())
+    const facts = [count(path.edges.length, 'step'), years > 0 && count(years, 'year'), story && VERDICTS[story.whole].toLowerCase()].filter(Boolean).join(', ')
+    const tale = story?.tale || `${all.map(n => n.title).join(', then ')}.`, says = facts.charAt(0).toUpperCase() + facts.slice(1); summary = { headline: `${first.title} ${verb(ix, path)} ${final.title}`, tale, facts: says, name: `${slug(first.title)}-${slug(final.title)}` }
+    $('finale').hidden = false
+    $('finale').replaceChildren(el('div', { className: 'sum' },
+      el('p', { className: 'ends' }, summary.headline),
+      el('p', { className: 'tale' }, tale), el('p', { className: 'facts' }, says),
+      el('div', { className: 'bar' }, button('Next case', surprise, { className: 'go' }), button('Share', () => share.open()), on('What came next?', ix.out[b], () => beyond(b, true)), on('What came before?', ix.in[a], () => beyond(a, false)), ix.out[a].length > 2 && button(`All that ${short(first.title)} led to`, () => { scrollTo(0, 0); pin(a) }))))
   }
-  /** A new case from one end of this one: the longest good chain among many tried. */
+  /** A new case from one end of this one: a chosen one, or else the most believable among many tried. */
   function beyond(i, forward) {
+    if (open1(c => c.path.at(forward ? 0 : -1) === ix.nodes[i].title)) return true
     const known = ix.nodes.flatMap((n, j) => (degree[j] >= 4 && n.kind !== 'phenomenon' && n.year !== null && j !== i ? [j] : [])), till = performance.now() + 120; let best = null
     while (known.length && performance.now() < till) {
       const j = known[Math.floor(Math.random() * known.length)], [a, b] = forward ? [i, j] : [j, i]
       if (ix.nodes[b].kind === 'person' || (ix.nodes[a].year ?? -1e9) > (ix.nodes[b].year ?? 1e9)) continue
       const found = chains(ix, a, b), steps = found.findIndex(Boolean)
-      if (steps < 2 || verb(ix, found[steps]) !== 'led to' || (best && steps <= best.steps)) continue
-      best = { a, b, steps }; if (steps >= 5) break
+      if (steps < 2) continue
+      const path = found.reduce((p, q) => (q && q.edges.length >= 3 && q.edges.length <= 7 && (!p || q.cost < p.cost) ? q : p), null)
+      if (!path || verb(ix, path) !== 'led to') continue
+      const worth = path.cost - .06 * path.edges.length - Math.min(.2, degree[j] * .006) // long and well known is more fun
+      if (!best || worth < best.worth) best = { a, b, worth }
     }
     if (!best) return false
-    state.from = ix.nodes[best.a].title; state.to = ix.nodes[best.b].title; state.steps = 0; state.banned.clear(); state.not.clear(); scrollTo(0, 0); run()
+    open(ix.nodes[best.a].title, ix.nodes[best.b].title)
     return true
   }
 
   // The rest of Wikipedia arrives when the page has settled. A small screen gets the best-known part of it.
-  if (follows) setTimeout(() => fetch(`field.bin${Math.min(screen.width, screen.height) < 700 || navigator.connection?.saveData ? '?few' : ''}`).then(r => (r.ok ? r.arrayBuffer() : null)).then(b => b && world.setDust(new Int16Array(b))).catch(() => {}), 700)
+  if (follows) setTimeout(() => fetch(`field.bin?ball${Math.min(screen.width, screen.height) < 700 || navigator.connection?.saveData ? '&few' : ''}`).then(r => (r.ok ? r.arrayBuffer() : null)).then(b => b && world.setDust(new Int16Array(b))).catch(() => {}), 700)
 
   // ---- Address: /fall-of-rome/blockchain/6 on our own server, #fall-of-rome--blockchain--6 as a plain page ----
   let here = null
@@ -426,21 +545,27 @@ async function start(base) {
     if (ends.some(t => !t)) return false
     const steps = Number(n) || 0, same = ends.map(slug).join() === here
     if (same && state.steps === steps) return true
-    here = ends.map(slug).join(); Object.assign(state, { from: ends[0], to: ends[1], steps }); state.banned.clear(); state.not.clear(); run()
+    here = ends.map(slug).join(); await open(ends[0], ends[1], steps)
     return true
   }
   addEventListener('popstate', readAddress)
+  // An address can also name one concept, to see all it led to: /#after/printing-press.
+  const picked = [decodeURIComponent(/^#(?:after|before)\/([^/]+)/.exec(location.hash)?.[1] ?? '')].find(s => bySlug.has(s))
   const asked = server ? location.pathname.length > 1 : location.hash.length > 1
   if (!(await readAddress())) {
-    const a = bySlug.get('treaty-of-versailles'), b = bySlug.get('internet')
-    if (a !== undefined && b !== undefined && chains(ix, a, b).some(Boolean)) { state.from = ix.nodes[a].title; state.to = ix.nodes[b].title; run() } else surprise()
-    if (asked) $('answer').append(note('Clews doesn’t know one of the names in that address, so here is another case.'))
+    // The server has written one of the good cases into the page already.
+    const [a, b] = ['from', 'to'].map(id => $(id).getAttribute('value') ?? '')
+    if (!open1(c => c.path[0] === a && c.path.at(-1) === b) && !open1(c => c.open)) surprise()
+    if (asked && !picked) $('answer').append(note('Clews doesn’t know one of the names in that address, so here is another case.'))
   }
+  if (picked) pin(bySlug.get(picked))
 }
 
-const load = await fetch('graph.json').then(r => (r.ok ? r.json() : Promise.reject(r.status))).catch(e => {
+const chosen = fetch('cases.json').then(r => (r.ok ? r.json() : [])).catch(() => [])
+const graph = () => fetch('graph.json').then(r => (r.ok ? r.json() : Promise.reject(r.status)))
+const load = await graph().catch(() => later(1200).then(graph)).catch(e => {
   $('status').textContent = `The graph didn't load (${e}). Reload the page to try again.`
 })
-if (load) await start(load)
+if (load) await start(load, await chosen)
 $('dotted').hidden = !follows
 if (server) navigator.serviceWorker?.register('/sw.js').catch(() => {})

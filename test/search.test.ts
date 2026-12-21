@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { answer, chains, connect, index, slugs, type Graph, type Path } from '../web/search.js'
 import { spread } from '../web/spread.js'
 import { readFileSync } from 'node:fs'
-import { layout } from '../web/world.js'
+import { layout, radius, unwind, wind } from '../web/ball.js'
 
 /** "Name:kind:year:end" nodes, "A>B" links ("A-|B" weakens), optional "*n" strength. */
 function make(nodes: string, links: string) {
@@ -117,13 +117,19 @@ test('what one thing led to keeps the rules of a chain, both ways', () => {
   assert.equal(names(true, 'C'), 'A2 B1')
 })
 
-test('every thread in the ripple is a chain the main page finds too', () => {
+test('everything lit for one concept is a chain the main page finds too', () => {
   const ix = index(JSON.parse(readFileSync(new URL('../web/graph.json', import.meta.url), 'utf8'))), at = slugs(ix)
   for (const [name, back] of [['printing-press', false], ['black-death', false], ['internet', true], ['world-war-ii', true]] as const) {
     const root = at.get(name)!, { step } = spread(ix, root, back), reached = step.flatMap((d, i) => (d > 0 ? [i] : [])).filter((_, k) => k % 40 === 0)
     assert.ok(reached.length > 5)
     for (const i of reached) assert.ok((back ? chains(ix, i, root) : chains(ix, root, i))[step[i]!], `${name} ${back ? 'from' : 'to'} ${ix.nodes[i]!.title} in ${step[i]}`)
   }
+})
+
+test('in the ball every cause lies further in than its effect, and winding can be undone', () => {
+  const { at, dated } = layout(make('A:e:-2000:-2000 B:e:1500:1500 C:d:1900 D:e:2020:2020', 'A>B B>C C>D').ix), far = dated.map((i: number) => Math.hypot(at[i * 3]!, at[i * 3 + 1]!, at[i * 3 + 2]!))
+  assert.deepEqual(far, [...far].sort((a, b) => a - b)); assert.ok(radius(0) < radius(.5) && radius(1) === 5)
+  const p = [1, -2, 3]; unwind(wind(p)).forEach((v: number, d: number) => assert.ok(Math.abs(v - p[d]!) < 1e-9))
 })
 
 test('a wrong date cannot break the space', () => {

@@ -52,19 +52,32 @@ The ratings go in `data/leads/j.bin`. The search skips leads rated under 0.2 and
 
 Both were told to judge what a sentence says, so both passed the plot of a sitcom and a book's theory about where a pandemic came from. The check now turns down fiction and fringe claims by name, and still lets through what historians propose. Ten such sentences came out of the checked graph.
 
-### Seeing all of it
+### The story
 
-`/see` is a page of its own with three views of the checked graph, made of the same threads, so that changing the view moves every thread to its new place:
+Links that are each true can still make a chain that means nothing, such as a war to a party to an inflation. So a chain is judged as a whole as well.
 
-- **Ripple**: everything one thing led to, or came from, ring by ring. `web/spread.js` finds it by the rules of a chain, so every thread in it opens as a case on the main page.
-- **Ball**: the whole graph wound into a ball by date.
-- **Reach**: history as a line, with an arc from every cause to its effect.
+- `src/weigh.ts` has a model say once how much each link in the checked graph mattered, from 0 to 3. That and four small signs, such as a stop with no clear date, tell the page which chain is likeliest to hold (`stretch` in `web/search.js`). It costs nothing to use and works offline.
+- With a server that has a model, `/api/story` then reads the four likeliest chains between two concepts from end to end and tells each in one sentence. The page shows the best, and says how well it holds: convincing, holds up, a stretch, far-fetched, or nonsense made of true parts. It hides none of them, because the silly ones are half the fun. A reading takes about two seconds and is kept for everyone.
+- `src/cases.ts` reads a few thousand random pairs and keeps the good ones twice over in `web/cases.json`. The page opens with one of them, and *Surprise me* draws from them.
 
-It uses three.js, which only loads there. `npm run three` packs the parts it needs into `web/vendor/three.js` (140 KB compressed).
+```
+LLM_API_KEY=… node src/weigh.ts web/graph.json     # $0.36 for 13,000 links
+LLM_API_KEY=… node src/cases.ts                    # $0.53 for 1,700 chains
+```
 
-### The space
+### The ball
 
-Every concept in the leads is a point in it, 317,000 in all. `src/field.ts` places them when the server starts: along the axis by date, and across it near whatever they are joined to. The page draws them with WebGL 2 and no library, at the full rate of a 105 Hz screen on a laptop's built-in graphics.
+A clew is a ball of thread, so the whole graph is one. Its core is the oldest thing in it and its surface is today. A link winds outward from a cause to its effect, and things that caused each other lie in the same direction from the middle. `web/ball.js` decides where everything goes.
+
+Every case is the red thread in that ball. The camera follows it as the page scrolls, with the past below and the future above, and faint rings mark the years.
+
+Click anything and it stays where it is while its own threads light up: everything it led to in red, everything it came from in ink, step by step. `web/spread.js` finds them by the same rules as a chain. `/#after/printing-press` opens the page that way.
+
+Each stop on a case hangs a picture beside it, woven from thread. `web/pictures.js` finds them on Wikipedia, only ones with a free licence, and the page credits each. The visitor's browser asks Wikipedia for them directly.
+
+At the end the camera pulls back until the whole thread is in view. `web/share.js` makes that into a picture or a nine-second clip, in the browser.
+
+`web/world.js` draws the ball with three.js. `npm run three` packs the parts it needs into `web/vendor/three.js` (about 140 KB compressed). The 317,000 points around the threads are the concepts in the leads. `src/field.ts` places them when the server starts: as far out as their date, and near whatever they are joined to. It runs at the full rate of a 105 Hz screen on a laptop's built-in graphics.
 
 ### The search box
 

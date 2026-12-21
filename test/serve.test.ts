@@ -117,12 +117,10 @@ test('scripts have the release in their address and may be kept for ever; withou
   assert.equal((await fetch(`${base}/${at}/..%2f..%2fpackage.json`)).status, 404)
 })
 
-test('the views have their own page, and every browser gets an icon it can read', async () => {
-  const html = await (await fetch(`${base}/see`)).text()
-  assert.match(html, /<base href="\/">/); assert.match(html, /property="og:title" content="See it all"/)
-  const script = /src="(v\/[\w-]+\/see\.js)"/.exec(html)![1]!
+test('three.js comes with the page, old links to the views still work, and every browser gets an icon it can read', async () => {
+  const html = await (await fetch(base)).text(), script = /href="(v\/[\w-]+\/vendor\/three\.js)"/.exec(html)![1]!
   assert.equal((await fetch(`${base}/${script}`)).status, 200)
-  assert.equal((await fetch(`${base}/${script.replace('see.js', 'vendor/three.js')}`)).status, 200)
+  assert.equal((await fetch(`${base}/see`, { redirect: 'manual' })).headers.get('location'), '/')
   const icon = await fetch(`${base}/favicon.ico`)
   assert.equal(icon.headers.get('content-type'), 'image/x-icon'); assert.deepEqual([...new Uint8Array(await icon.arrayBuffer()).slice(0, 6)], [0, 0, 1, 0, 3, 0])
 })

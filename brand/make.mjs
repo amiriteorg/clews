@@ -34,6 +34,10 @@ for (const [name, body] of Object.entries(files)) writeFileSync(here(`logo/${nam
 // Four strands instead of five, so they survive at 16 pixels.
 const bold = weave(4)
 const icon = (radius, s) => svg(0, 0, 512, 512, `<clipPath id="tile"><rect width="512" height="512" rx="${radius}"/></clipPath><g clip-path="url(#tile)"><rect width="512" height="512" fill="${DAY.thread}"/><g transform="translate(236 256) scale(${s})"><path d="M60,${bold.exit.toFixed(2)}H400" stroke="#fff" stroke-width="${bold.width.toFixed(2)}"/>${clew('#fff', 4)}</g></g>`)
+// The same ball and strand with no tile behind them, in the red of the thread. And the ball by itself.
+const strand = `<path d="M60,${bold.exit.toFixed(2)}H170" stroke="${DAY.thread}" stroke-width="${bold.width.toFixed(2)}"/>`, bare = { ball: svg(-100, -100, 270, 200, strand + clew(DAY.thread, 4)), 'ball-only': svg(-100, -100, 200, 200, clew(DAY.thread, 4)) }
+for (const [name, body] of Object.entries(bare)) { writeFileSync(here(`logo/${name}.svg`), body); writeFileSync(here(`logo/${name}.png`), toPng(body, name === 'ball' ? 1350 : 1000)) }
+writeFileSync(here('../web/ball.svg'), bare.ball)
 writeFileSync(here('../web/icon.svg'), icon(112, 1.62))
 writeFileSync(here('../assets/icon.svg'), icon(112, 1.62))
 for (const [name, size, radius, s] of [['icon-192', 192, 112, 1.62], ['icon-512', 512, 112, 1.62], ['icon-maskable', 512, 0, 1.35], ['apple-touch-icon', 180, 0, 1.55]])

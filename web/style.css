@@ -18,32 +18,38 @@ button:disabled { opacity: .5; cursor: default }
 /* The space fills the window and stays put. The words travel over it, on a fade of the page colour. */
 /* As tall as the window ever gets, so that a phone's address bar can slide away without the scene being made again. */
 #space { position: fixed; inset: 0 0 auto; height: 100vh; height: 100lvh } #space > * { position: absolute; inset: 0; width: 100%; height: 100% }
-#small { position: fixed; top: 0; width: 0; height: 100vh; height: 100svh; visibility: hidden } #shelf { display: none } #world { cursor: grab; touch-action: pan-y pinch-zoom } #words, #space i { pointer-events: none }
+#small { position: fixed; top: 0; width: 0; height: 100vh; height: 100svh; visibility: hidden } #window { position: fixed; inset: 0 auto 0 0; width: 0; visibility: hidden } #shelf { display: none } #world { cursor: grab; touch-action: pan-y pinch-zoom } #words, #space i { pointer-events: none }
 header, main { position: relative; pointer-events: none } :is(header, main) :is(a, button, input, p, h1, h3, blockquote, time, [role=listbox]) { pointer-events: auto }
-@media (min-width: 900px), (min-width: 640px) and (max-height: 520px) { #space i { background: linear-gradient(90deg, var(--bg) 34%, transparent 54%) } }
+@media (min-width: 900px), (min-width: 640px) and (max-height: 520px) { #space i { background: linear-gradient(90deg, var(--bg) 34%, transparent 54%); opacity: 0 } .reading:not(.ending) #space i { opacity: 1 } }
 
 header { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px var(--side) }
-h1 { display: flex; align-items: center; gap: 10px; font-size: 28px; line-height: 1; margin: 0; letter-spacing: -.03em } h1 img { border-radius: 8px }
+h1 { display: flex; align-items: center; gap: 10px; font-size: 28px; line-height: 1; margin: 0; letter-spacing: -.03em }
 #own { height: 44px; padding: 0 16px; border: 1.5px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px } @media (max-width: 420px) { #top { gap: 12px } #own { padding: 0 11px; max-width: 150px } } #own:hover { border-color: var(--ink) }
-#top { display: flex; align-items: center; gap: 18px } #see { font-weight: 700; font-size: 15px; white-space: nowrap; line-height: 44px; text-decoration: none } #see:hover { text-decoration: underline; text-decoration-thickness: 2px }
+#top { display: flex; align-items: center; gap: 18px }
 #own.on::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--ink) }
 
-#hero { min-height: 100svh; padding: 92px var(--side) 40px; display: flex; flex-direction: column; justify-content: flex-start; padding-top: max(110px, 21svh); container-type: inline-size }
-#ask, #answer, #hero > .bar { width: min(100%, 40vw) } #ask { container-type: inline-size; position: relative; z-index: 2 }
-.field { position: relative } .field:focus-within { z-index: 3 }
+/* The ball has the screen, and the question lies along its foot. */
+#hero, #finale { position: relative; min-height: 100svh; padding: 0 var(--side) 28px; display: flex; flex-direction: column; justify-content: flex-end }
+#hero::before, #finale::before { content: ''; position: absolute; inset: auto 0 0; height: 330px; background: linear-gradient(transparent, var(--bg) 74%) }
+#case, .sum { position: relative } #case { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 32px; align-items: center }
+#ask { grid-column: 1 / -1; position: relative; z-index: 2; display: flex; align-items: baseline; gap: .3em; --size: clamp(26px, calc((100vw - 2 * var(--side)) / (var(--all, 40) * .53)), 68px); font-size: var(--size) }
+.field { position: relative; flex: 0 1 auto } .field:focus-within { z-index: 3 }
 /* A long name is set smaller so that it fits on its line. */
-.field input { --n: 12; display: block; width: 100%; height: clamp(44px, 6.1vw, 92px); padding: 0 0 4px; border: 0; border-radius: 0; background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 2px no-repeat; color: var(--ink); font: 700 clamp(25px, calc(178cqi / var(--n)), 76px)/1.12 'Familjen Grotesk', 'Segoe UI', sans-serif; letter-spacing: -.035em; text-overflow: ellipsis }
+.field input { --n: 12; display: block; width: calc(var(--n) * .52em + .2em); field-sizing: content; min-width: 4em; max-width: 100%; height: 1.36em; padding: 0 0 .06em; border: 0; border-radius: 0; background: linear-gradient(var(--line), var(--line)) 0 100% / 100% 2px no-repeat; color: var(--ink); font: 700 1em/1.12 'Familjen Grotesk', 'Segoe UI', sans-serif; letter-spacing: -.035em; text-overflow: ellipsis }
+@supports (field-sizing: content) { .field input { width: auto } }
 .field input:hover, .field input:focus { background-image: linear-gradient(var(--ink), var(--ink)) } .field input:focus { outline: 0 } .field input::placeholder { color: var(--soft); opacity: .6 }
-#verb { margin: 10px 0 6px; font-size: clamp(22px, 2.3vw, 34px); line-height: 1.2; font-weight: 700; letter-spacing: -.02em; color: var(--accent) }
-#answer { margin-top: 14px } #answer .note { margin: 10px 0 0; max-width: 46ch; color: var(--soft) }
+#verb { flex: none; margin: 0; font-size: .62em; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; color: var(--accent) }
+#answer { min-height: 46px; display: grid; align-content: center } #answer .note { margin: 2px 0; max-width: 78ch; color: var(--soft) }
+#verdict { color: var(--soft) } #verdict.known { color: var(--accent) }
+.loose { margin: -14px 0 22px; padding-left: 14px; border-left: 2px dotted var(--thread); color: var(--soft); max-width: 46ch }
 .lengths { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0; font-size: clamp(20px, 1.8vw, 26px); font-weight: 700; letter-spacing: -.01em }
 .lengths button { min-width: 44px; height: 44px; padding: 0 8px; border: 0; border-radius: 4px; background: none; font-weight: 700; color: var(--soft) } .lengths button:hover { color: var(--ink) } .lengths button[aria-pressed=true] { background: var(--ink); color: var(--bg); margin-inline: 6px }
-.bar, #more { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } #hero > .bar { margin-top: 26px }
+.bar, #more { display: flex; flex-wrap: wrap; gap: 8px; align-items: center } #case .bar { justify-content: flex-end }
 .bar a { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; text-align: center }
 .bar :is(button, a) { min-width: 44px; height: 46px; padding: 0 18px; border: 1.5px solid var(--line); border-radius: 4px; background: var(--bg); font-weight: 700 }
 .bar :is(button, a):hover { border-color: var(--ink) }
 .bar .go { background: var(--ink); color: var(--bg); border-color: var(--ink) }
-[role=listbox] { position: absolute; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; background: var(--bg); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 4px; max-height: 340px; overflow-y: auto }
+[role=listbox] { position: absolute; bottom: calc(100% + 6px); left: 0; width: max(100%, 340px); font-size: 17px; line-height: 1.5; margin: 0; padding: 6px; list-style: none; background: var(--bg); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 4px; max-height: min(380px, 46svh); overflow-y: auto } .field + #verb + .field [role=listbox] { left: auto; right: 0 }
 [role=option] { padding: 8px 10px; border-radius: 2px; cursor: pointer; line-height: 1.25 }
 [role=option] small { display: block; font-size: 14px; color: var(--soft) }
 [role=option][aria-selected=true] { background: var(--ink); color: var(--bg) } [role=option][aria-selected=true] small { color: inherit; opacity: .75 }
@@ -56,25 +62,34 @@ h3 { margin: 2px 0 8px; font-size: clamp(34px, 4.1vw, 66px); line-height: 1; let
 .about { margin: 0 0 26px; color: var(--soft) }
 .how { margin: 0; font-size: 21px; line-height: 1.35; font-weight: 500; letter-spacing: -.01em; text-wrap: pretty } .how b { color: var(--accent) }
 blockquote { margin: 12px 0 8px; color: var(--soft) }
-.source { font-size: 15px; display: flex; flex-wrap: wrap; gap: 0 18px; align-items: center }
+.credit { margin: 6px 0 0; font-size: 14px; color: var(--soft) } .source { font-size: 15px; display: flex; flex-wrap: wrap; gap: 0 18px; align-items: center }
 .source button, .hint button { border: 0; background: none; padding: 0; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; font-size: 15px }
 .source button:hover { color: var(--accent) }
 
-.log { list-style: none; margin: 0 0 14px; padding: 0; max-width: 48ch } .log li { padding: 6px 0 6px 24px; position: relative } .log li::before { content: ''; position: absolute; left: 4px; top: 15px; width: 9px; height: 9px; border-radius: 50%; background: var(--thread) }
+.log { list-style: none; margin: 0; padding: 0; max-width: 48ch } .log li { padding: 6px 0 6px 24px; position: relative } .log li::before { content: ''; position: absolute; left: 4px; top: 15px; width: 9px; height: 9px; border-radius: 50%; background: var(--thread) }
 .log li:last-child::before { animation: pulse 1s infinite alternate } @keyframes pulse { to { opacity: .2 } }
 
 #tip { position: fixed; left: 0; top: 0; will-change: translate; z-index: 4; width: max-content; max-width: min(300px, calc(100% - 20px)); padding: 10px 14px 12px; background: var(--ink); color: var(--bg); border-radius: 4px; line-height: 1.3; pointer-events: none }
-#tip.open { pointer-events: auto } #tip b { display: block; font-size: 18px } #tip span { display: block; font-size: 15px; opacity: .8 }
-#tip div { display: flex; gap: 8px; margin-top: 10px } #tip button { height: 44px; padding: 0 14px; border: 0; border-radius: 3px; background: var(--bg); color: var(--ink); font-weight: 700 }
+#tip.open { pointer-events: auto; inset: 88px var(--side) auto auto; translate: none !important; width: min(380px, 40vw); max-width: none; padding: 16px 18px 18px } #tip.open b { font-size: 24px; letter-spacing: -.02em; line-height: 1.15 } #tip p { margin: 10px 0 0 } #tip.open p b { display: inline; font-size: inherit; letter-spacing: 0 }
+#tip b { display: block; font-size: 18px } #tip span { display: block; font-size: 15px; opacity: .8 }
+#tip div { display: flex; gap: 8px; margin-top: 8px } #tip .best { margin-top: 14px; width: 100%; background: var(--thread); color: #fff } #tip button { height: 44px; padding: 0 14px; border: 0; border-radius: 3px; background: var(--bg); color: var(--ink); font-weight: 700 }
+#share { width: min(520px, calc(100vw - 24px)); max-height: calc(100svh - 24px); padding: 14px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--bg); color: var(--ink) } #share::backdrop { background: #000a }
+#s-stage { display: grid; place-items: center; min-height: 200px } #s-stage > * { display: block; max-width: 100%; max-height: calc(100svh - 190px); border: 1px solid var(--line); border-radius: 3px } #s-says { margin: 0 } #s-bar { margin-top: 12px }
+/* While a clip is being made the scene stands alone, in the clip's own shape. */
+.filming :is(header, main, footer, #tip, #shelf) { visibility: hidden !important } .filming #space { inset: 50% auto auto 50%; translate: -50% -50% !important; aspect-ratio: 4 / 5; height: min(92svh, 118vw); outline: 1.5px solid var(--line) } .filming #space i { display: none }
+.filming { overflow: hidden }
 /* The player: a thread to pull along the thread. */
 #player { position: fixed; z-index: 3; right: var(--side); bottom: 24px; width: min(480px, 46vw); display: flex; align-items: center }
 #player[inert] { opacity: 0; pointer-events: none }
 #player button { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink) } #player button:hover { color: var(--accent) }
+#swap { padding: 0 11px } #swap svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
 #player svg { display: block; width: 24px; height: 24px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round } #halt svg { fill: currentColor; stroke-width: 1 } #halt.on .play, #halt:not(.on) .pause { display: none }
 #track { position: relative; flex: 1; height: 44px; margin-left: 10px } #track::before, #done { content: ''; position: absolute; inset: 20px 0; background: var(--line) } #done { background: var(--thread); transform-origin: 0 0; scale: .0001 1; will-change: scale }
 #rail { position: relative; appearance: none; display: block; width: 100%; height: 44px; margin: 0; background: none; cursor: pointer; touch-action: none }
 #rail::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; border: 4px solid var(--ink); background: var(--bg) } #rail::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; border: 4px solid var(--ink); background: var(--bg) } #rail:focus-visible { outline-offset: -8px }
-.end { margin-top: 22px } .end .bar { margin-top: 18px }
+/* The ending: the whole ball again, and what the thread through it says. */
+.sum { max-width: 1100px } .sum p { margin: 0 } .ends { color: var(--accent); font-weight: 700; font-size: clamp(18px, 1.7vw, 24px) }
+.tale { margin: 8px 0 !important; font-size: clamp(26px, 3.1vw, 46px); line-height: 1.12; font-weight: 700; letter-spacing: -.03em; text-wrap: balance } .facts { color: var(--soft) } .sum .bar { margin-top: 20px }
 
 footer { position: relative; padding: 56px var(--side) 64px; background: var(--bg); border-top: 1px solid var(--line); color: var(--soft) } footer h2 { color: var(--ink); font-size: 30px; margin: 0 0 16px; letter-spacing: -.02em } .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px } .cols p { margin: 0 } .cols b { color: var(--ink) }
 
@@ -83,7 +98,7 @@ footer { position: relative; padding: 56px var(--side) 64px; background: var(--b
   @keyframes arrive { from { opacity: 0; translate: 0 10px } }
   #answer > *, #more > * { animation: arrive .45s cubic-bezier(.2, .7, .2, 1) backwards } .log li { animation: arrive .3s cubic-bezier(.2, .7, .2, 1) backwards } [role=listbox], #tip.open { animation: fade .16s } @keyframes fade { from { opacity: 0 } }
   .bar button, #own, .lengths button { transition: background-color .15s, border-color .15s, color .15s }
-  #player { transition: opacity .3s }
+  #player { transition: opacity .3s } #space i { transition: opacity .45s }
   @supports (animation-timeline: view()) {
     @keyframes pass { 0%, 100% { opacity: 0 } 24%, 74% { opacity: 1 } }
     @media (min-width: 900px), (min-width: 640px) and (max-height: 520px) { #steps li > div { animation: pass linear both; animation-timeline: view() } #steps li:last-child > div { animation-name: come } @keyframes come { 0% { opacity: 0 } 24%, 100% { opacity: 1 } } }
@@ -91,10 +106,14 @@ footer { position: relative; padding: 56px var(--side) 64px; background: var(--b
 }
 
 @media (max-width: 639px), (max-width: 899px) and (min-height: 520.02px) {
-  /* The question sits on the page's own colour, as tall as it needs, with the scene below it. */
-  #hero { display: grid; grid-template-rows: auto auto auto minmax(38svh, 1fr); position: relative; padding: calc(84px + env(safe-area-inset-top)) var(--side) 0 } #hero > * { grid-column: 1; position: relative } #ask, #answer, #hero > .bar { width: 100% }
-  #hero::before { content: ''; position: absolute; grid-area: 1 / 1 / 4 / 2; inset: calc(-84px - env(safe-area-inset-top)) calc(-1 * var(--side)) -64px; background: linear-gradient(var(--bg) calc(100% - 60px), transparent); pointer-events: none }
-  .field input { height: 68px; font-size: clamp(25px, calc(178cqi / var(--n)), 58px) }
+  /* The question stands in three lines within reach of a thumb. */
+  #hero, #finale { min-height: var(--fit, 100svh); padding-bottom: 16px } #hero::before { height: 380px }
+  #case { display: block; container-type: inline-size } #ask { display: block } .field input { width: 100%; field-sizing: fixed; font-size: clamp(24px, calc(176cqi / var(--n)), 44px); height: 1.42em } #verb { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 6px 0 0; font-size: 21px } #verb #verdict { color: var(--soft) } #verb #verdict.known { color: var(--ink) }
+  #answer { margin: 10px 0 8px } .lengths { font-size: 20px; flex-wrap: nowrap; gap: 0 } .lengths button { flex: 0 1 44px; min-width: 28px; padding: 0 } .lengths button[aria-pressed=true] { flex-shrink: 0; margin-inline: 4px }
+  /* While a name is typed: the question at the top, its suggestions below, and nothing to scroll away to. */
+  .typing :is(header, #answer, #case .bar, #steps, #finale, #player, footer) { display: none } .typing #hero { justify-content: flex-start; min-height: 0; height: var(--fit, 100svh); padding-top: calc(14px + env(safe-area-inset-top)) } .typing #hero::before { display: none } .typing #space { opacity: .14 }
+  .typing #verdict { visibility: hidden } .typing [role=listbox] { inset: calc(100% + 8px) 0 auto; max-height: max(150px, calc(var(--fit, 100svh) * .56 - 190px)) } .typing .field:first-child [role=listbox] { max-height: max(150px, calc(var(--fit, 100svh) * .56 - 100px)) } #case .bar { justify-content: flex-start } #case .go { flex: 1; white-space: nowrap; padding: 0 12px } [role=listbox] { width: 100% }
+  .tale { font-size: clamp(22px, 6vw, 44px) } #finale::before { height: 130% ; background: linear-gradient(transparent, var(--bg) 60%); inset: auto 0 0; height: 420px }
   header { padding-top: calc(22px + env(safe-area-inset-top)) }
   /* Below the scene, a shelf for the text to rest on. */
   #shelf { display: block; position: fixed; inset: -56px 0 auto; height: 130lvh; visibility: hidden; background: linear-gradient(transparent, var(--bg) 56px); pointer-events: none }
@@ -102,19 +121,25 @@ footer { position: relative; padding: 56px var(--side) 64px; background: var(--b
   #steps li > div { position: sticky; width: 100%; padding: 2px 0 20px; mask-image: linear-gradient(transparent var(--cut, 0px), #000 calc(var(--cut, 0px) + min(var(--cut, 0px), 44px))) }
   h3 { font-size: clamp(30px, 9vw, 44px) } .about { margin-bottom: 14px } .how { font-size: 19px } blockquote { font-size: 16px; line-height: 1.45 }
   #player { inset: auto 0 0; width: auto; padding: 14px calc(var(--side) - 10px) calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 18px) }
-  .end .bar { display: grid; grid-template-columns: 1fr 1fr } .end .bar :is(button, a) { height: auto; min-height: 46px; padding: 8px 12px; line-height: 1.2 }
+  #case .bar { gap: 6px } #case .bar button { padding: 0 13px } .sum .bar button { flex: 1 1 40%; height: auto; min-height: 46px; padding: 8px 10px; line-height: 1.2 }
   #more { display: contents }
+  /* Whatever is picked gets the whole screen, with its card at the foot. */
+  #tip.open { inset: auto 10px calc(10px + env(safe-area-inset-bottom)); width: auto } .picked :is(#hero, #steps, #finale) { visibility: hidden } .picked #shelf { opacity: 0 }
   .cols { grid-template-columns: 1fr }
 }
 
 /* A phone held sideways: text beside the scene, everything smaller. */
 @media (min-width: 640px) and (max-width: 899px) and (max-height: 520px), (min-width: 900px) and (max-height: 520px) {
   :root { --side: max(20px, env(safe-area-inset-left)) }
-  header { padding-block: 12px } h1 { font-size: 22px } h1 img { width: 28px; height: 28px } #own { height: 38px; font-size: 14px }
-  #hero { padding-top: 62px; padding-bottom: 12px } .field input { height: 44px; font-size: clamp(20px, calc(170cqi / var(--n)), 38px) } #verb { margin: 6px 0 2px; font-size: 18px } #answer { margin-top: 8px } .lengths { font-size: 18px }
-  #hero > .bar { margin-top: 12px; width: 46vw } .bar button { height: 44px; padding: 0 12px; font-size: 15px }
+  header { padding-block: 12px } h1 { font-size: 22px } h1 img { width: 38px; height: 28px } #own { height: 38px; font-size: 14px }
+  #hero, #finale { padding-bottom: 12px } #hero::before, #finale::before { height: 210px } #ask { --size: clamp(20px, calc((100vw - 2 * var(--side)) / (var(--all, 40) * .53)), 38px) } #case { gap: 6px 16px } #answer { font-size: 15px } .lengths { font-size: 17px } .tale { font-size: 24px } .ends { font-size: 16px } .sum .bar { margin-top: 10px }
+  .bar button { height: 44px; padding: 0 12px; font-size: 15px }
   #steps li > div { width: 40vw } h3 { font-size: 28px } time { font-size: 16px } .how { font-size: 16px } blockquote { font-size: 14px; line-height: 1.4; margin-top: 8px } .about { margin-bottom: 10px; font-size: 15px }
-  #player { bottom: 8px }
+  #player { bottom: 8px } #finale::before { display: none } .sum { width: 50vw } .sum .bar button:nth-child(n+4) { display: none }
+  /* What is picked takes the place of the text, so that the ball stays clear. */
+  #tip.open { inset: auto auto 12px var(--side); width: 42vw; padding: 12px 14px } .picked :is(#hero, #steps, #finale) { visibility: hidden }
 }
 /* A tablet held upright has room for larger words. */
-@media (min-width: 640px) and (max-width: 899px) and (min-height: 520.02px) { h3 { font-size: 54px } .how { font-size: 23px } blockquote { font-size: 18px; max-width: 62ch } #ask, #answer { max-width: 640px } .end .bar { display: flex } }
+@media (min-width: 640px) and (max-width: 899px) and (min-height: 520.02px) { h3 { font-size: 54px } .how { font-size: 23px } blockquote { font-size: 18px; max-width: 62ch } .field input { font-size: clamp(32px, calc(150cqi / var(--n)), 62px) } #verb { font-size: 28px } .sum .bar button { flex: 0 1 auto; padding: 0 18px } #case .go { flex: none } }
+
+@media (max-width: 385px) { #case .bar button { font-size: 15px; padding: 0 10px } }

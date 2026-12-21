@@ -4,11 +4,12 @@
  * @typedef {'event'|'development'|'phenomenon'|'person'} Kind
  * @typedef {{ title: string, kind: Kind, year: number|null, end: number|null, about: string, aka: string[] }} Node
  * @typedef {{ article: number, quote: string, how: string, strength: number, relation: string, mine?: boolean, lead?: boolean }} Evidence  mine: checked by the visitor's own model; lead: checked by nobody
- * @typedef {{ from: number, to: number, weakens: boolean, evidence: Evidence[] }} Edge
+ * @typedef {{ from: number, to: number, weakens: boolean, weight?: number, evidence: Evidence[] }} Edge  weight: how much it mattered to the effect, 0 to 3
  * @typedef {{ nodes: Node[], edges: Edge[], articles: [string, number][] }} Graph
  * @typedef {Graph & { out: number[][], in: number[][] }} Index
- * @typedef {{ edges: number[], leaps: number[] }} Path  leaps: positions in the chain of links that go on through a concept the chain didn't bring about
- * @typedef {{ maxSteps?: number, banned?: Set<number>, allowLeaps?: boolean }} Options
+ * @typedef {{ edges: number[], leaps: number[], cost: number }} Path  cost: how much of a stretch the whole chain is, lower is better; leaps: positions in the chain of links that go on through a concept the chain didn't bring about
+ * @typedef {{ carry: number[], whole: number, surprise: number, tale: string }} Story  what a model that read the chain whole made of it. whole: how believable, 1 to 5; carry: how well each stop in the middle carries it on, 0 to 3
+ * @typedef {{ maxSteps?: number, banned?: Set<number>, allowLeaps?: boolean, told?: Map<string, Story> }} Options  told: by keyOf()
  */
 
 /** Older dates are vaguer. @param {number} year */
@@ -31,6 +32,28 @@ export function index(graph) {
 const ODDS = [0, 0.45, 0.75, 0.92]
 /** Lower is better supported: strong claims, and claims several articles make. @param {Edge} e */
 const doubt = e => -Math.log(1 - e.evidence.reduce((miss, v) => miss * (1 - (ODDS[v.strength] ?? 0.45)), 1))
+
+/** @type {WeakMap<Edge, Set<string>>} */
+const spoken = new WeakMap()
+/** The telling words of a link's sentence. @param {Edge} e */
+function wordsOf(e) { let w = spoken.get(e); if (!w) spoken.set(e, w = new Set(e.evidence.slice(0, 1).flatMap(v => `${v.quote} ${v.how}`.toLowerCase().match(/[a-z]{5,}/g) ?? []))); return w }
+
+/**
+ * How much of a stretch it is to go on along `e` after `before`. Every link of a chain can hold while the chain says nothing, so this
+ * is not only about the link: vague stops in the middle, steps back in time and links that hardly mattered cost most. What each
+ * costs was learned from 1,971 chains a model had read whole. Counting steps alone foretold its verdict three times worse.
+ * @param {Index} ix @param {Edge} e @param {Edge|null} before
+ */
+export function stretch(ix, e, before) {
+  const a = /** @type {Node} */ (ix.nodes[e.from]), b = /** @type {Node} */ (ix.nodes[e.to]), v = e.evidence[0]
+  let c = .12 + .05 * doubt(e) + (e.weight === 0 ? .4 : e.weight === 1 ? .2 : e.weight === 3 ? -.02 : 0) + (v && v.strength < 2 ? .08 : 0) + (e.weakens ? .06 : 0)
+  if (a.year === null) c += .05
+  else if (b.year !== null && b.year < a.year - 20) c += .2
+  if (!before) return c + (a.kind === 'phenomenon' ? .17 : 0)
+  // How the middle one was brought about and how it then acted should be about the same thing.
+  let shared = 0; const heard = wordsOf(before), named = fold(a.title); for (const w of wordsOf(e)) if (heard.has(w) && !named.includes(w)) shared++
+  return c + (a.kind === 'phenomenon' ? .08 : a.kind === 'development' ? .05 : 0) - .03 * Math.min(3, shared) - (before.evidence[0]?.article === v?.article ? .04 : 0)
+}
 
 /** Hops back from `target` along usable edges. @param {Index} ix @param {number} target @param {Set<number>} banned @param {number} max */
 function distancesTo(ix, target, banned, max) {
@@ -90,7 +113,7 @@ export function chains(ix, from, to, { maxSteps = 10, banned = new Set(), allowL
         if (seen) continue
         keep(next, {
           at: e.to, late: Math.max(label.late, there.year ?? -Infinity), carried: label.carried || there.kind !== 'phenomenon',
-          cost: label.cost + doubt(e) + (leap ? 3 : 0), edge: i, prev: label, leap, leapt: leap || label.leapt,
+          cost: label.cost + stretch(ix, e, label.prev ? /** @type {Edge} */ (ix.edges[label.edge]) : null) + (leap ? 1.5 : 0), edge: i, prev: label, leap, leapt: leap || label.leapt,
         })
       }
     }
@@ -98,7 +121,7 @@ export function chains(ix, from, to, { maxSteps = 10, banned = new Set(), allowL
     if (arrived) {
       const edges = [], leaps = []
       for (let l = arrived, n = step; l.prev; l = l.prev, n--) { edges.unshift(l.edge); if (l.leap) leaps.unshift(n - 1) }
-      found[step] = { edges, leaps }
+      found[step] = { edges, leaps, cost: arrived.cost }
     }
     next.delete(to)
     layer = next
@@ -181,14 +204,14 @@ export const yearText = y => (y === null ? '' : y < 0 ? `${-y} BC` : `${y}`)
  */
 export function verb(ix, path) {
   const e = /** @type {Edge} */ (ix.edges[path.edges.at(-1) ?? -1]), there = /** @type {Node} */ (ix.nodes[e.to])
-  if (e.weakens) return 'weakened'
+  if (e.weakens) return path.edges.length > 1 ? 'helped weaken' : 'weakened'
   const late = Math.max(...path.edges.map(i => ix.nodes[ix.edges[i]?.from ?? -1]?.year ?? -Infinity))
   return there.year !== null && late > there.year + slack(late) ? 'fed into' : 'led to'
 }
 
 /**
  * What to say about a and b: the headline, and the one chain to show. The page and the share card both use this.
- * @param {Index} ix @param {number} a @param {number} b @param {number} steps wanted, or 0 for the shortest @param {Options} [options]
+ * @param {Index} ix @param {number} a @param {number} b @param {number} steps wanted, or 0 for the most believable @param {Options} [options]
  */
 export function answer(ix, a, b, steps, options) {
   const A = ix.nodes[a]?.title ?? '', B = ix.nodes[b]?.title ?? ''
@@ -199,7 +222,9 @@ export function answer(ix, a, b, steps, options) {
     return { result, path, steps: 0, lengths: [], headline: `Neither led to the other, but ${ix.nodes[result.root]?.title} led to both` }
   }
   const lengths = result.chains.flatMap((c, n) => (c ? [n] : []))
-  const n = steps ? lengths.reduce((x, y) => (Math.abs(y - steps) < Math.abs(x - steps) ? y : x)) : lengths[0] ?? 0
+  /** How believable a chain is: as read, or as far as it can be guessed. @param {number} k */
+  const worth = k => { const p = /** @type {Path} */ (result.chains[k]), read = options?.told?.get(keyOf(ix, p)); return read ? read.whole - p.cost * .1 : 3.3 - p.cost * .3 }
+  const n = steps ? lengths.reduce((x, y) => (Math.abs(y - steps) < Math.abs(x - steps) ? y : x)) : lengths.reduce((x, y) => (worth(y) > worth(x) ? y : x), lengths[0] ?? 0)
   const [first, last] = result.kind === 'forward' ? [A, B] : [B, A]
   const path = result.chains[n] ?? null
   return { result, path, steps: n, lengths, headline: `${first} ${path ? verb(ix, path) : 'led to'} ${last} in ${n} step${n === 1 ? '' : 's'}${path?.leaps.length ? ', if you allow one leap' : ''}` }
@@ -207,6 +232,9 @@ export function answer(ix, a, b, steps, options) {
 
 /** The concepts along a chain, first to last. @param {Index} ix @param {Path} path */
 export const along = (ix, path) => path.edges.flatMap((i, k) => { const e = /** @type {Edge} */ (ix.edges[i]); return k ? [e.to] : [e.from, e.to] })
+
+/** What a chain is known by, whatever the order of the graph's links. @param {Index} ix @param {Path} path */
+export const keyOf = (ix, path) => along(ix, path).map(i => ix.nodes[i]?.title).join('\n')
 
 /** @param {Index} ix @param {Path} path */
 export const stops = (ix, path) => along(ix, path).map(i => ({ title: ix.nodes[i]?.title ?? '', when: yearText(ix.nodes[i]?.year ?? null) }))

@@ -18,20 +18,23 @@
 </head>
 <body>
 <div id="space" aria-hidden="true"><canvas id="world"></canvas><canvas id="words"></canvas><i></i></div>
-<i id="shelf" aria-hidden="true"></i><i id="small" aria-hidden="true"></i>
+<i id="shelf" aria-hidden="true"></i><i id="small" aria-hidden="true"></i><i id="window" aria-hidden="true"></i>
 <div id="tip" hidden></div>
-<header><h1><img src="icon.svg" alt="" width="34" height="34">Clews</h1><div id="top"><a id="see" href="see.html">See it all</a><button type="button" id="own" hidden>Use your model</button></div></header>
+<header><h1><img src="ball.svg" alt="" width="46" height="34">Clews</h1><div id="top"><button type="button" id="own" hidden>Use your model</button></div></header>
 <main>
   <section id="hero">
+    <div id="case">
     <form id="ask" autocomplete="off">
       <div class="field"><input id="from" role="combobox" aria-label="From" placeholder="Something" aria-expanded="false" aria-autocomplete="list" aria-controls="from-list" spellcheck="false"><ul id="from-list" role="listbox" aria-label="Matching concepts" hidden></ul></div>
       <p id="verb">led to</p>
       <div class="field"><input id="to" role="combobox" aria-label="To" placeholder="Something else" aria-expanded="false" aria-autocomplete="list" aria-controls="to-list" spellcheck="false"><ul id="to-list" role="listbox" aria-label="Matching concepts" hidden></ul></div>
     </form>
     <div id="answer" aria-live="polite"><p id="status">Loading the graph…</p></div>
-    <div class="bar"><button type="button" id="ride" class="go" hidden>Follow the thread</button><button type="button" id="surprise">Random case</button><button type="button" id="swap">Swap</button><span id="more"></span></div>
+    <div class="bar"><button type="button" id="ride" class="go" hidden>Follow the thread</button><button type="button" id="surprise">Random case</button><button type="button" id="swap" aria-label="Swap" title="Swap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v15M3 15l4 4 4-4M17 20V5M13 9l4-4 4 4"/></svg></button><span id="more"></span></div>
+    </div>
   </section>
   <div id="steps"></div>
+  <section id="finale" hidden></section>
   <nav id="player" aria-label="Along the thread" inert>
     <button type="button" id="prev" aria-label="Previous cause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <button type="button" id="halt" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="M8 5l11 7-11 7z"/><path class="pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
@@ -63,6 +66,7 @@
     <p class="hint" id="m-mine" hidden><span></span> <button type="button">Forget it</button></p>
   </form>
 </dialog>
+<dialog id="share" aria-label="Share this case"><div id="s-stage"></div><p id="s-says" role="status"></p><div class="bar" id="s-bar"></div></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

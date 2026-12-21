@@ -12,8 +12,9 @@ import { cardPng } from './card.ts'
 import { judgeWith, type Judge } from './check.ts'
 import { KINDS } from './extract.ts'
 import { openModel } from './meaning.ts'
+import { readWith, telling, type Read } from './story.ts'
 import { openTrails, type Trails } from './trail.ts'
-import { answer, index, slug, slugs, stops, type Graph } from '../web/search.js'
+import { answer, chains, index, keyOf, slug, slugs, stops, type Graph, type Story } from '../web/search.js'
 
 const ROOT = fileURLToPath(new URL('../web/', import.meta.url))
 const TYPES: Record<string, string> = {
@@ -23,11 +24,11 @@ const TYPES: Record<string, string> = {
 const HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
   // Pages may call any https address and this computer, because a visitor's own model can live at either. Scripts only come from here.
-  'Content-Security-Policy': "default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'",
+  'Content-Security-Policy': "default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'",
 }
 
-/** The case the page opens with, the same as in app.js. */
-const FIRST = ['treaty-of-versailles', 'internet']
+/** A chain a model has read whole and believed. cases.ts picks them; the page opens with one of them and draws its random cases from them. */
+export interface Case extends Story { path: string[] }
 
 /** The part of the pipeline that also runs in the page, for visitors who bring their own model. Nothing else in src/ is served. */
 const SHARED = new Set(['browser', 'check', 'extract', 'graph', 'model'])
@@ -44,14 +45,17 @@ async function release() {
 }
 
 /** Links the server's own model has checked, on top of the graph the pipeline built. */
-export interface Kept { links: Extra['links']; facts: Extra['facts']; torn: string[] }
-interface Options { graph: Graph; trails?: Trails; judge?: Judge; checksPerDay?: number; checksPerVisitor?: number; visitorHeader?: string; publicUrl?: string; kept?: Kept; save?: (kept: Kept) => void }
+export interface Kept { links: Extra['links']; facts: Extra['facts']; torn: string[]; stories?: Record<string, Story> }
+interface Options { graph: Graph; cases?: Case[]; trails?: Trails; judge?: Judge; read?: Read; checksPerDay?: number; checksPerVisitor?: number; visitorHeader?: string; publicUrl?: string; kept?: Kept; save?: (kept: Kept) => void }
 
-export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPerVisitor = 500, visitorHeader, publicUrl, kept = { links: [], facts: {}, torn: [] }, save = () => {} }: Options) {
+export function app({ graph: base, cases = [], trails, judge, read, checksPerDay = 5000, checksPerVisitor = 500, visitorHeader, publicUrl, kept = { links: [], facts: {}, torn: [] }, save = () => {} }: Options) {
   let graph = kept.links.length ? withExtra(base, kept, {}) : base, ix = index(graph), names = slugs(ix)
   let packed: { etag: string; raw: Buffer; br: Buffer } | null = null
   const cards = new Map<string, Buffer>(), dust = new Map<number, Buffer>()
   let day = '', used = 0, perVisitor = new Map<string, number>(), stale: NodeJS.Timeout | null = null
+
+  /** What is known of whole chains, by keyOf(). */
+  const told = new Map<string, Story>([...cases.map(({ path, ...story }) => [path.join('\n'), story] as const), ...Object.entries(kept.stories ?? {})]), reading = new Map<string, Promise<unknown>>()
 
   const setGraph = (g: Graph) => { ix = index(g); names = slugs(ix); graph = g; packed = null; cards.clear() }
   const pack = () => {
@@ -65,7 +69,7 @@ export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPer
     const [a, b, steps] = parts
     const from = names.get(a ?? ''), to = names.get(b ?? '')
     if (from === undefined || to === undefined || parts.length > 3 || (steps !== undefined && !/^\d{1,2}$/.test(steps))) return null
-    return { from, to, ...answer(ix, from, to, Number(steps) || 0) }
+    return { from, to, ...answer(ix, from, to, Number(steps) || 0, { told }) }
   }
 
   async function page(req: IncomingMessage, res: ServerResponse, parts: string[]) {
@@ -75,20 +79,22 @@ export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPer
     const ends = !sure && trails && [2, 3].includes(parts.length) ? parts.slice(0, 2).map(p => trails!.named(p.replaceAll('-', ' '))) : []
     if (ends[0] && ends[1]) return send(res, 200, 'text/html; charset=utf-8', await shell(req, `Did ${ends[0].title} lead to ${ends[1].title}?`, '/card.png', ends.map(e => e!.title)), { 'Cache-Control': 'no-cache' })
     if (parts.length && !found) return send(res, 404, 'text/html; charset=utf-8', await shell(req, 'Clews', '/card.png'))
+    // The front page opens with a different good case each time.
+    const first = cases[Math.floor(Math.random() * cases.length)]?.path ?? [], about = found?.path && told.get(keyOf(ix, found.path))?.tale
     const card = found ? `/card/${parts.map(encodeURIComponent).join('/')}.png` : '/card.png'
-    send(res, 200, 'text/html; charset=utf-8', await shell(req, found ? found.headline : 'Clews', card, found ? [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] : FIRST.map(s => ix.nodes[names.get(s) ?? -1]?.title ?? '')), { 'Cache-Control': 'no-cache' })
+    send(res, 200, 'text/html; charset=utf-8', await shell(req, found ? found.headline : 'Clews', card, found ? [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] : [first[0] ?? '', first.at(-1) ?? ''], about || undefined), { 'Cache-Control': 'no-cache' })
   }
 
-  async function shell(req: IncomingMessage, title: string, card: string, ends: string[] = []) {
+  async function shell(req: IncomingMessage, title: string, card: string, ends: string[] = [], about = 'See every cause in between, each one quoted from Wikipedia.') {
     const host = /^[\w.:[\]-]+$/.test(req.headers.host ?? '') ? req.headers.host : 'localhost'
     const base = publicUrl ?? `http://${host}`
     const text = plain(title), named = (id: string, name = '') => [`<input id="${id}"`, () => `<input id="${id}"${name && ` value="${plain(name)}" style="--n:${Math.max(9, name.length)}"`}`] as const
     const html = await readFile(join(ROOT, 'index.html'), 'utf8'), at = `v/${await release()}/`
-    return html.replace(...named('from', ends[0])).replace(...named('to', ends[1])).replace('href="see.html"', 'href="see"').replace('href="style.css"', () => `href="${at}style.css"`).replace('src="app.js"', () => `src="${at}app.js"`)
-      .replace('</head>', () => `${['search', 'world', 'own'].map(m => `<link rel="modulepreload" href="${at}${m}.js">`).join('')}<link rel="preload" as="fetch" href="graph.json" crossorigin>\n</head>`)
+    return html.replace(...named('from', ends[0])).replace(...named('to', ends[1])).replace('<form id="ask"', () => `<form id="ask" style="--all:${Math.max(24, (ends[0]?.length ?? 9) + (ends[1]?.length ?? 9) + 10)}"`).replace('href="style.css"', () => `href="${at}style.css"`).replace('src="app.js"', () => `src="${at}app.js"`)
+      .replace('</head>', () => `${['search', 'ball', 'world', 'spread', 'pictures', 'share', 'vendor/three', 'own'].map(m => `<link rel="modulepreload" href="${at}${m}.js">`).join('')}<link rel="preload" as="fetch" href="graph.json" crossorigin><link rel="preload" as="fetch" href="cases.json" crossorigin>\n</head>`)
       .replace('<meta charset="utf-8">', () => '<meta charset="utf-8">\n<base href="/">')
       .replace(/<title>.*?<\/title>/, () => `<title>${text}${title === 'Clews' ? '' : ' · Clews'}</title>`)
-      .replace('<!--share-->', () => share(title, base + card, 'See every cause in between, each one quoted from Wikipedia.'))
+      .replace('<!--share-->', () => share(title, base + card, about))
   }
   const plain = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
   const share = (title: string, picture: string, about: string) => `<meta name="clews-server" content="${trails ? (judge ? 'checks' : 'leads') : 'fixed'}">
@@ -96,14 +102,6 @@ export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPer
 <meta property="og:title" content="${plain(title)}"><meta property="og:description" content="${plain(about)}">
 <meta property="og:image" content="${plain(picture)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">`
-
-  /** The page with the three views of the whole graph. */
-  async function views(req: IncomingMessage) {
-    const host = /^[\w.:[\]-]+$/.test(req.headers.host ?? '') ? req.headers.host : 'localhost', at = `v/${await release()}/`, html = await readFile(join(ROOT, 'see.html'), 'utf8')
-    return html.replace('<meta charset="utf-8">', () => '<meta charset="utf-8">\n<base href="/">').replace('href="style.css"', () => `href="${at}style.css"`).replace('href="see.css"', () => `href="${at}see.css"`).replace('src="see.js"', () => `src="${at}see.js"`)
-      .replace('</head>', () => `${['search', 'world', 'spread', 'vendor/three'].map(m => `<link rel="modulepreload" href="${at}${m}.js">`).join('')}<link rel="preload" as="fetch" href="graph.json" crossorigin>\n</head>`)
-      .replace('<!--share-->', () => share('See it all', `${publicUrl ?? `http://${host}`}/card.png`, 'Everything one thing led to, or all of history as a ball of thread.'))
-  }
 
   function card(res: ServerResponse, parts: string[]) {
     const key = parts.join('/'), found = cards.has(key) ? null : lookup(parts)
@@ -134,6 +132,18 @@ export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPer
     try { return JSON.parse(body) ?? {} } catch { throw new Refusal(400, 'Not JSON.') }
   }
 
+  /** Take from today's allowance, or refuse. Answers that are already known cost nothing. */
+  function spend(req: IncomingMessage, work: number) {
+    const who = visitor(req), today = new Date().toISOString().slice(0, 10)
+    if (day !== today) { day = today; used = 0; perVisitor.clear() }
+    const theirs = perVisitor.get(who) ?? 0
+    if (work && used + work > checksPerDay) throw new Refusal(429, 'Clews has checked all it can today.')
+    if (work && theirs + work > checksPerVisitor) throw new Refusal(429, 'You have used today’s free checks.')
+    used += work; perVisitor.set(who, theirs + work)
+  }
+  /** The graph everyone loads catches up with new finds a little later, once for many checks. */
+  const catchUp = () => { if (stale) clearTimeout(stale); stale = null; save(kept); setGraph(withExtra(base, kept, {})) }
+
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     if (!trails) throw new Refusal(503, 'This server has no leads to follow.')
     if (url.pathname === '/api/find' && req.method === 'GET') return json(res, trails.find((url.searchParams.get('q') ?? '').slice(0, 100)))
@@ -147,6 +157,32 @@ export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPer
       const told = (Array.isArray(facts) ? facts : []).slice(0, 400).filter(f => typeof f?.title === 'string' && [...KINDS].includes(f.kind) && [f.year, f.end].every(y => y === null || Number.isInteger(y)))
       return json(res, trails.trails(from, to, numbers(not), numbers(ok), told))
     }
+    if (url.pathname === '/api/story' && req.method === 'POST') {
+      if (!read) throw new Refusal(503, 'This server has no model to read chains with.')
+      const { from, to, steps, not } = await asked(req)
+      if (![from, to].every(t => typeof t === 'string' && t.length <= 200)) throw new Refusal(400, 'Two names are needed.')
+      if (stale) catchUp()
+      const [a, b] = [from, to].map(t => { const i = names.get(slug(t)); return i !== undefined && ix.nodes[i]!.title === t ? i : -1 }) as [number, number]
+      if (a < 0 || b < 0) return json(res, [])
+      const pairs = new Set((Array.isArray(not) ? not : []).slice(0, 50).filter(p => typeof p === 'string')), banned = new Set(ix.edges.flatMap((e, i) => (pairs.has(`${ix.nodes[e.from]!.title}\n${ix.nodes[e.to]!.title}`) ? [i] : [])))
+      // The likeliest few of different lengths, and the length that was asked for. Only chains of our own making are read, so this can't be used as somebody's free model either.
+      const all = chains(ix, a, b, { banned }), likely = all.flatMap(p => (p ? [p] : [])).sort((x, y) => x.cost - y.cost).slice(0, 4), wanted = all[Number(steps) || 0]
+      if (wanted && !likely.includes(wanted)) likely.push(wanted)
+      const open = likely.filter(p => p.edges.length > 1 && !told.has(keyOf(ix, p))), key = open.map(p => keyOf(ix, p)).join('\n\n')
+      if (open.length) {
+        // Many people can open the same shared case at once. It is read once.
+        if (!reading.has(key)) {
+          spend(req, 2)
+          reading.set(key, read(open.map(p => telling(ix, p.edges))).then(said => {
+            const stories = kept.stories ??= {}
+            said.forEach((story, i) => { if (story) { const k = keyOf(ix, open[i]!); told.set(k, story); stories[k] = story } })
+            stale ??= setTimeout(catchUp, 10_000).unref()
+          }).finally(() => reading.delete(key)))
+        }
+        await reading.get(key)
+      }
+      return json(res, likely.flatMap(p => { const k = keyOf(ix, p), story = told.get(k); return story ? [{ path: k.split('\n'), ...story }] : [] }))
+    }
     if (url.pathname === '/api/check' && req.method === 'POST') {
       if (!judge) throw new Refusal(503, 'This server has no model to check links with.')
       const { ids, places } = await asked(req)
@@ -154,12 +190,8 @@ export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPer
       const links = [...numbers(ids)].slice(0, 20).flatMap(id => trails.link(id) ?? []), open = links.filter(l => !l.checked)
       const asks = [...new Set(Array.isArray(places) ? places : [])].slice(0, 25).filter(t => typeof t === 'string') as string[]
       const told = asks.flatMap(t => kept.facts[t] ?? []), unknown = asks.flatMap(t => (kept.facts[t] ? [] : trails.about(t) ?? []))
-      const work = open.length + Math.ceil(unknown.length / 5), who = visitor(req), theirs = perVisitor.get(who) ?? 0
-      const today = new Date().toISOString().slice(0, 10)
-      if (day !== today) { day = today; used = 0; perVisitor.clear() }
-      if (work && used + work > checksPerDay) throw new Refusal(429, 'Clews has checked all it can today.')
-      if (work && theirs + work > checksPerVisitor) throw new Refusal(429, 'You have used today’s free checks.')
-      used += work; perVisitor.set(who, theirs + work)
+      const work = open.length + Math.ceil(unknown.length / 5)
+      spend(req, work)
       const found = work ? await judge(open, unknown) : { links: [], facts: [] }, by = new Map(open.map(l => [l.id, l]))
       for (const f of found.facts) { trails.learn(f); kept.facts[f.title] = { ...f, about: unknown.find(u => u.title === f.title)?.about ?? '' } }
       for (const v of found.links) {
@@ -167,8 +199,7 @@ export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPer
         trails.settle(v.id, v.holds, v.how)
         if (v.holds) { kept.links.push({ ...l, how: v.how }); for (const p of [l.cause, l.effect]) if (!kept.facts[p]) { const q = trails.about(p); if (q) kept.facts[p] = q } } else kept.torn.push(`${l.cause}\n${l.effect}`)
       }
-      // The graph everyone loads catches up a little later, once for many checks.
-      stale ??= setTimeout(() => { stale = null; save(kept); setGraph(withExtra(base, kept, {})) }, 10_000).unref()
+      if (work) stale ??= setTimeout(catchUp, 10_000).unref()
       return json(res, { facts: [...found.facts, ...told.map(({ title, kind, year, end }) => ({ title, kind, year, end }))], links: [...found.links, ...links.filter(l => l.checked).map(l => ({ id: l.id, holds: true, why: 'ok', how: l.how ?? '' }))] })
     }
     throw new Refusal(404, 'Not found')
@@ -206,7 +237,8 @@ export function app({ graph: base, trails, judge, checksPerDay = 5000, checksPer
       const part = /^\/read\/(\w+)\.js$/.exec(url.pathname)?.[1]
       if (part) return SHARED.has(part) ? send(res, 200, TYPES['.js']!, await shared(part), lasting) : send(res, 404, 'text/plain', 'Not found')
       const type = TYPES[extname(url.pathname)]
-      if (url.pathname === '/see' || url.pathname === '/see.html') return send(res, 200, TYPES['.html']!, await views(req), { 'Cache-Control': 'no-cache' })
+      // Once a page of its own, now part of the one ball. A browser keeps the #after/… of an old link.
+      if (url.pathname === '/see' || url.pathname === '/see.html') return void res.writeHead(302, { Location: '/' }).end()
       if (!type || url.pathname === '/index.html') return await page(req, res, url.pathname === '/index.html' ? [] : parts)
       const file = normalize(join(ROOT, ...parts))
       if (!file.startsWith(ROOT.endsWith(sep) ? ROOT : ROOT + sep)) return send(res, 404, 'text/plain', 'Not found')
@@ -227,12 +259,12 @@ class Refusal extends Error { status: number; constructor(status: number, messag
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 4173), host = process.env.HOST ?? '127.0.0.1', data = process.env.DATA ?? fileURLToPath(new URL('../data/', import.meta.url))
-  const graph = JSON.parse(await readFile(join(ROOT, 'graph.json'), 'utf8')) as Graph, file = join(data, 'kept.json')
+  const graph = JSON.parse(await readFile(join(ROOT, 'graph.json'), 'utf8')) as Graph, file = join(data, 'kept.json'), cases = JSON.parse(await readFile(join(ROOT, 'cases.json'), 'utf8').catch(() => '[]')) as Case[]
   const kept: Kept | undefined = existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : undefined
   const trails = openTrails(join(data, 'leads'), kept ? withExtra(graph, kept, {}) : graph, openModel(join(data, 'meaning')))
   if (kept) trails?.recall(kept.torn)
-  const llm = await import('./llm.ts'), judge = trails && llm.KEY ? judgeWith(llm.ask) : undefined
-  app({ graph, trails, judge, kept, checksPerDay: Number(process.env.CHECKS_PER_DAY ?? 5000), checksPerVisitor: Number(process.env.CHECKS_PER_VISITOR ?? 500), visitorHeader: process.env.VISITOR_HEADER, publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, ''),
+  const llm = await import('./llm.ts'), judge = trails && llm.KEY ? judgeWith(llm.ask) : undefined, read = judge && readWith(llm.ask)
+  app({ graph, cases, trails, judge, read, kept, checksPerDay: Number(process.env.CHECKS_PER_DAY ?? 5000), checksPerVisitor: Number(process.env.CHECKS_PER_VISITOR ?? 500), visitorHeader: process.env.VISITOR_HEADER, publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, ''),
     save: k => { writeFileSync(`${file}.new`, JSON.stringify(k)); renameSync(`${file}.new`, file) } })
     .listen(port, host, () => console.log(`Clews: http://localhost:${port}  ${trails ? `${trails.size.concepts} concepts, ${trails.size.leads} leads` : 'no leads in data/leads, so only the checked graph'}${judge ? ', checking with its own model' : ''}`))
 }

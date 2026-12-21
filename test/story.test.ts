@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { request } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { app, type Case, type Kept } from '../src/serve.ts'
+import { app, both, type Case, type Kept } from '../src/serve.ts'
 import { readStories, telling, type Telling } from '../src/story.ts'
 import type { Trails } from '../src/trail.ts'
 import { answer, chains, index, keyOf, stretch, type Graph } from '../web/search.js'
@@ -109,4 +110,20 @@ test('an address with nonsense in it is refused quietly', async t => {
 test('nothing brings about what was already over', () => {
   const g: Graph = { nodes: [node('Later', 1449), node('Over', 1433), node('Next', 1500)], edges: [edge(0, 1), edge(0, 2)], articles: [['T', 1]] }, ix = index(g)
   assert.deepEqual(chains(ix, 0, 1), []); assert.ok(chains(ix, 0, 2)[1])
+})
+
+test('two servers side by side keep what either of them found', () => {
+  const link = (cause: string, how: string) => ({ cause, effect: 'E', relation: 'caused', quote: 'q', how }) as unknown as Kept['links'][number]
+  const there: Kept = { links: [link('A', 'old'), link('B', 'theirs')], facts: {}, torn: ['X\nY'], stories: { one: story(3, []) } }, ours: Kept = { links: [link('A', 'new')], facts: {}, torn: ['X\nY', 'Z\nY'], stories: { two: story(4, []) } }
+  const all = both(there, ours)
+  assert.deepEqual(all.links.map(l => l.how), ['theirs', 'new']); assert.deepEqual(all.torn, ['X\nY', 'Z\nY']); assert.deepEqual(Object.keys(all.stories!), ['one', 'two'])
+})
+
+test('www leads to the site itself, and a file asked for by another release is not kept under that name', async t => {
+  const { base } = await serve(t, { graph: graph(), publicUrl: 'https://clews.app' })
+  const [code, to] = await new Promise<[number?, string?]>((r, no) => request(`${base}/a/d?x=1`, { headers: { Host: 'www.clews.app' } }, res => { res.resume(); r([res.statusCode, res.headers.location]) }).on('error', no).end())
+  assert.deepEqual([code, to], [301, 'https://clews.app/a/d?x=1'])
+  const now = /\/?(v\/[\w-]+\/app\.js)/.exec(await (await fetch(base)).text())![1]
+  assert.match((await fetch(`${base}/${now}`)).headers.get('cache-control')!, /immutable/)
+  assert.equal((await fetch(`${base}/v/another1/app.js`)).headers.get('cache-control'), 'no-store')
 })

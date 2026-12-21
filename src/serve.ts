@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createHash } from 'node:crypto'
-import { existsSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { stripTypeScriptTypes } from 'node:module'
 import { extname, join, normalize, sep } from 'node:path'
@@ -47,6 +47,12 @@ async function release() {
 /** Links the server's own model has checked, on top of the graph the pipeline built. */
 export interface Kept { links: Extra['links']; facts: Extra['facts']; torn: string[]; stories?: Record<string, Story> }
 interface Options { graph: Graph; cases?: Case[]; trails?: Trails; judge?: Judge; read?: Read; checksPerDay?: number; checksPerVisitor?: number; visitorHeader?: string; publicUrl?: string; kept?: Kept; save?: (kept: Kept) => void }
+
+/** Both together. During a deploy two servers run for a moment, and neither may write over what the other found. */
+export function both(a: Kept, b: Kept): Kept {
+  const key = (l: Kept['links'][number]) => `${l.cause}\n${l.effect}`, have = new Set(b.links.map(key))
+  return { links: [...a.links.filter(l => !have.has(key(l))), ...b.links], facts: { ...a.facts, ...b.facts }, torn: [...new Set([...a.torn, ...b.torn])], stories: { ...a.stories, ...b.stories } }
+}
 
 export function app({ graph: base, cases = [], trails, judge, read, checksPerDay = 5000, checksPerVisitor = 500, visitorHeader, publicUrl, kept = { links: [], facts: {}, torn: [] }, save = () => {} }: Options) {
   let graph = kept.links.length ? withExtra(base, kept, {}) : base, ix = index(graph), names = slugs(ix)
@@ -230,10 +236,13 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
 
   const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url ?? '/', 'http://localhost'), released = /^\/v\/[\w-]+(\/.+\.(?:js|css|woff2))$/.exec(url.pathname)?.[1]
+      const url = new URL(req.url ?? '/', 'http://localhost'), [, version, released] = /^\/v\/([\w-]+)(\/.+\.(?:js|css|woff2))$/.exec(url.pathname) ?? []
       if (released) url.pathname = released
       // Files without a release in their address are marked private, or the proxy in front would hold on to them for hours.
-      const lasting = { 'Cache-Control': released ? 'public, max-age=31536000, immutable' : 'private, no-cache' }
+      // Another release's address gets what there is, but nobody may keep it under that name.
+      const lasting = { 'Cache-Control': released && version !== await release() ? 'no-store' : released ? 'public, max-age=31536000, immutable' : 'private, no-cache' }
+      const site = publicUrl && new URL(publicUrl)
+      if (site && req.headers.host === `www.${site.host}`) return void res.writeHead(301, { Location: publicUrl + url.pathname + url.search }).end()
       // Visitors type keys into this page, so it is never served in the clear when it has a secure address.
       if (publicUrl?.startsWith('https:')) {
         if (req.headers['x-forwarded-proto'] === 'http') return void res.writeHead(301, { Location: publicUrl + url.pathname + url.search }).end()
@@ -292,7 +301,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (kept) trails?.recall(kept.torn)
   const llm = await import('./llm.ts'), judge = trails && llm.KEY ? judgeWith(llm.ask) : undefined, read = judge && readWith(llm.ask)
   const server = app({ graph, cases, trails, judge, read, kept, checksPerDay: Number(process.env.CHECKS_PER_DAY ?? 5000), checksPerVisitor: Number(process.env.CHECKS_PER_VISITOR ?? 500), visitorHeader: process.env.VISITOR_HEADER, publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, ''),
-    save: k => { writeFileSync(`${file}.new`, JSON.stringify(k)); renameSync(`${file}.new`, file) } })
+    save: k => { const there = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Kept : null; writeFileSync(`${file}.new`, JSON.stringify(there ? both(there, k) : k)); renameSync(`${file}.new`, file) } })
     .listen(port, host, () => console.log(`Clews: http://localhost:${port}  ${trails ? `${trails.size.concepts} concepts, ${trails.size.leads} leads` : 'no leads in data/leads, so only the checked graph'}${judge ? ', checking with its own model' : ''}`))
   // Without this a container is given ten seconds to stop, uses them all, and is then killed with the last finds unsaved.
   for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { server.close(() => process.exit()); server.closeAllConnections() })

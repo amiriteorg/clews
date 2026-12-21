@@ -133,8 +133,10 @@ People can start a chain but not sit inside one, and places are left out: both w
 clews.app runs on one server as two containers, the app and its own Cloudflare Tunnel, so the machine has no port open for it. Everything is in `/opt/clews` there.
 
 ```
-sh deploy/push.sh root@your-server        # copy, build, restart. Leads and checked links stay where they are
+sh deploy/push.sh root@your-server        # copy, build, swap. Leads and checked links stay where they are
 ```
+
+The new version starts beside the old one and takes over once it answers, so the site never goes down. If it doesn't answer, the old one stays.
 
 Scripts and styles have the release in their address (`/v/…/app.js`), so visitors always get a matching set. Cloudflare would otherwise keep old ones for four hours.
 

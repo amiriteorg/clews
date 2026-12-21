@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clews</title>
+<meta name="claude:search" content="Clews is a game and explorer that finds chains of cause and effect between any two concepts, such as the Treaty of Versailles and the internet. Pick two things and fly along the red thread through a 3D space of everything that caused everything else, with a Wikipedia quote for every link. Reject links you don't buy and watch it route around them. Like Six Degrees of Wikipedia, for causation instead of hyperlinks.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="icon.svg" type="image/svg+xml" sizes="any">
+<link rel="icon" href="icon-96.png" type="image/png" sizes="96x96">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Pick two things and follow the red thread between them: every cause, each one quoted from Wikipedia.">
+<!--share-->
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="space" aria-hidden="true"><canvas id="world"></canvas><canvas id="words"></canvas><i></i></div>
+<i id="shelf" aria-hidden="true"></i><i id="small" aria-hidden="true"></i>
+<div id="tip" hidden></div>
+<header><h1><img src="icon.svg" alt="" width="34" height="34">Clews</h1><div id="top"><a id="see" href="see.html">See it all</a><button type="button" id="own" hidden>Use your model</button></div></header>
+<main>
+  <section id="hero">
+    <form id="ask" autocomplete="off">
+      <div class="field"><input id="from" role="combobox" aria-label="From" placeholder="Something" aria-expanded="false" aria-autocomplete="list" aria-controls="from-list" spellcheck="false"><ul id="from-list" role="listbox" aria-label="Matching concepts" hidden></ul></div>
+      <p id="verb">led to</p>
+      <div class="field"><input id="to" role="combobox" aria-label="To" placeholder="Something else" aria-expanded="false" aria-autocomplete="list" aria-controls="to-list" spellcheck="false"><ul id="to-list" role="listbox" aria-label="Matching concepts" hidden></ul></div>
+    </form>
+    <div id="answer" aria-live="polite"><p id="status">Loading the graph…</p></div>
+    <div class="bar"><button type="button" id="ride" class="go" hidden>Follow the thread</button><button type="button" id="surprise">Random case</button><button type="button" id="swap">Swap</button><span id="more"></span></div>
+  </section>
+  <div id="steps"></div>
+  <nav id="player" aria-label="Along the thread" inert>
+    <button type="button" id="prev" aria-label="Previous cause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button type="button" id="halt" aria-label="Play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="M8 5l11 7-11 7z"/><path class="pause" d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg></button>
+    <button type="button" id="next" aria-label="Next cause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <div id="track"><i id="done"></i><input type="range" id="rail" min="0" step="any" value="0" aria-label="Place on the thread"></div>
+  </nav>
+</main>
+<footer>
+  <h2>What counts as evidence</h2>
+  <div class="cols">
+    <p><b>A solid thread has been checked.</b> A language model read the sentence behind each link and agreed that it says one thing caused, enabled, contributed to or weakened the other, and a second, different model threw out what it couldn’t find in the quote. The graph you fly through holds <b id="n-edges">thousands of</b> such links between <b id="n-nodes">thousands of</b> concepts, from <b id="n-articles">hundreds of</b> articles. The faint points around it are everything else Wikipedia says caused something.</p>
+    <p id="dotted"><b>A dotted thread is a lead.</b> When the graph has no answer, Clews searches every article in Wikipedia for sentences that sound causal, and follows the likeliest. About half hold up when checked. Connect a model to check them, or read the quotes and throw out what you don’t believe.</p>
+    <p><b>Each link is something Wikipedia says. The whole chain is not.</b> A chain must move forward in time, but small contributions multiply into a faint one. Treat a long chain as a good story with real parts. Quotes are from Wikipedia under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
+  </div>
+</footer>
+<dialog id="model" aria-labelledby="model-title">
+  <form>
+    <h2 id="model-title">Use your own model</h2>
+    <p>Clews finds leads across all of Wikipedia. Your model checks them, one quote at a time. It is called from this browser: your key goes straight to the provider and never to Clews.</p>
+    <label for="m-provider">Provider</label><select id="m-provider"></select>
+    <label for="m-base">Address</label><input id="m-base" type="url" required spellcheck="false">
+    <p class="hint" id="m-hint"></p>
+    <label for="m-key">API key</label><input id="m-key" type="password" autocomplete="off" spellcheck="false">
+    <label for="m-model">Model</label><input id="m-model" required list="m-models" autocomplete="off" spellcheck="false"><datalist id="m-models"></datalist>
+    <label class="check"><input id="m-keep" type="checkbox"> Remember on this device</label>
+    <p class="hint">Small models do this well. A search checks 10 to 100 links, which costs well under a cent with DeepSeek’s cheapest.</p>
+    <p id="m-says" role="status"></p>
+    <div class="bar"><button type="submit" class="go">Connect</button><button type="button" id="m-close">Close</button><button type="button" id="m-off" hidden>Disconnect</button></div>
+    <p class="hint" id="m-mine" hidden><span></span> <button type="button">Forget it</button></p>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

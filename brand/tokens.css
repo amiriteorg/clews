@@ -1,0 +1,16 @@
+/* Clews colours. Black, white and one red. */
+:root {
+  --thread: #ff1f35;        /* the line and the mark, nothing else */
+  --thread-text: #d9001f;   /* the same red for words on paper */
+  --ink: #0b0b0d;
+  --paper: #ffffff;
+  --graphite: #5b5b63;      /* quieter text on paper */
+  --rule: #dcdce0;
+  --thread-night: #ff3347;
+  --thread-text-night: #ff5a69;
+  --ink-night: #f5f5f6;
+  --paper-night: #0b0b0d;
+  --graphite-night: #a6a6ae;
+  --rule-night: #34343a;
+  --font: 'Familjen Grotesk', 'Segoe UI', system-ui, sans-serif;
+}

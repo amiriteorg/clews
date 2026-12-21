@@ -1,0 +1,212 @@
+// Search over the causal graph. Shared by the browser, the command line and the tests.
+
+/**
+ * @typedef {'event'|'development'|'phenomenon'|'person'} Kind
+ * @typedef {{ title: string, kind: Kind, year: number|null, end: number|null, about: string, aka: string[] }} Node
+ * @typedef {{ article: number, quote: string, how: string, strength: number, relation: string, mine?: boolean, lead?: boolean }} Evidence  mine: checked by the visitor's own model; lead: checked by nobody
+ * @typedef {{ from: number, to: number, weakens: boolean, evidence: Evidence[] }} Edge
+ * @typedef {{ nodes: Node[], edges: Edge[], articles: [string, number][] }} Graph
+ * @typedef {Graph & { out: number[][], in: number[][] }} Index
+ * @typedef {{ edges: number[], leaps: number[] }} Path  leaps: positions in the chain of links that go on through a concept the chain didn't bring about
+ * @typedef {{ maxSteps?: number, banned?: Set<number>, allowLeaps?: boolean }} Options
+ */
+
+/** Older dates are vaguer. @param {number} year */
+const slack = year => (year > 1900 ? 1 : year > 1500 ? 10 : year > 500 ? 40 : 100)
+
+/**
+ * Could something already under way in `year` still have affected this? A finished event can't be; one still going on can.
+ * @param {number} year @param {{ year: number|null, end: number|null }} node
+ */
+export const fits = (year, node) => node.year === null || node.end === null || year <= node.end + slack(year)
+
+/** @param {Graph} graph @returns {Index} */
+export function index(graph) {
+  /** @type {Index} */
+  const ix = { ...graph, out: graph.nodes.map(() => []), in: graph.nodes.map(() => []) }
+  graph.edges.forEach((e, i) => { ix.out[e.from]?.push(i); ix.in[e.to]?.push(i) })
+  return ix
+}
+
+const ODDS = [0, 0.45, 0.75, 0.92]
+/** Lower is better supported: strong claims, and claims several articles make. @param {Edge} e */
+const doubt = e => -Math.log(1 - e.evidence.reduce((miss, v) => miss * (1 - (ODDS[v.strength] ?? 0.45)), 1))
+
+/** Hops back from `target` along usable edges. @param {Index} ix @param {number} target @param {Set<number>} banned @param {number} max */
+function distancesTo(ix, target, banned, max) {
+  const dist = new Map([[target, 0]])
+  let ring = [target]
+  for (let d = 1; d <= max && ring.length; d++) {
+    const next = []
+    for (const v of ring) for (const i of ix.in[v] ?? []) {
+      const e = /** @type {Edge} */ (ix.edges[i])
+      if (banned.has(i) || dist.has(e.from) || (e.weakens && v !== target)) continue
+      dist.set(e.from, d); next.push(e.from)
+    }
+    ring = next
+  }
+  return dist
+}
+
+/**
+ * The best-supported chain of every length up to maxSteps. Three rules make a chain causal rather than just connected:
+ *  1. It never runs backwards in time. The search carries how late the chain has got, not just each edge's own dates.
+ *  2. Something that weakened X can only end a chain at X: it can't then act through the X it weakened.
+ *  3. It can't go on through a concept it didn't bring about ("a leap"): a general phenomenon, since one century's
+ *     inflation didn't cause another's, or something long established, since the Soviet collapse spread capitalism but
+ *     isn't behind what capitalism had always done. allowLeaps lifts this once per chain and reports where: with more, anything reaches anything.
+ *
+ * @param {Index} ix @param {number} from @param {number} to @param {Options} [options]
+ * @returns {(Path|undefined)[]} indexed by number of steps
+ */
+export function chains(ix, from, to, { maxSteps = 10, banned = new Set(), allowLeaps = false } = {}) {
+  /** @typedef {{ at: number, late: number, carried: boolean, cost: number, edge: number, prev: Label|null, leap: boolean, leapt: boolean }} Label */
+  /** @type {(Path|undefined)[]} */
+  const found = []
+  if (from === to) return found
+  const dist = distancesTo(ix, to, banned, maxSteps)
+  if (!dist.has(from)) return found
+  const start = /** @type {Node} */ (ix.nodes[from])
+  /** @type {Map<number, Label[]>} */
+  let layer = new Map([[from, [{ at: from, late: start.year ?? -Infinity, carried: start.kind !== 'phenomenon', cost: 0, edge: -1, prev: null, leap: false, leapt: false }]]])
+
+  for (let step = 1; step <= maxSteps && layer.size; step++) {
+    /** @type {Map<number, Label[]>} */
+    const next = new Map()
+    for (const labels of layer.values()) for (const label of labels) {
+      const here = /** @type {Node} */ (ix.nodes[label.at])
+      const established = here.kind === 'development' && here.year !== null && label.late > here.year + slack(label.late)
+      for (const i of ix.out[label.at] ?? []) {
+        const e = /** @type {Edge} */ (ix.edges[i])
+        const there = /** @type {Node} */ (ix.nodes[e.to])
+        const left = dist.get(e.to)
+        if (left === undefined || step + left > maxSteps || banned.has(i)) continue
+        if (e.weakens && e.to !== to) continue
+        if (!fits(label.late, there)) continue
+        const leap = established || (here.kind === 'phenomenon' && label.carried && there.kind !== 'phenomenon')
+        if (leap && (!allowLeaps || label.leapt)) continue
+        let seen = false
+        for (let l = /** @type {Label|null} */ (label); l && !seen; l = l.prev) seen = l.at === e.to
+        if (seen) continue
+        keep(next, {
+          at: e.to, late: Math.max(label.late, there.year ?? -Infinity), carried: label.carried || there.kind !== 'phenomenon',
+          cost: label.cost + doubt(e) + (leap ? 3 : 0), edge: i, prev: label, leap, leapt: leap || label.leapt,
+        })
+      }
+    }
+    const arrived = next.get(to)?.reduce((a, b) => (b.cost < a.cost ? b : a))
+    if (arrived) {
+      const edges = [], leaps = []
+      for (let l = arrived, n = step; l.prev; l = l.prev, n--) { edges.unshift(l.edge); if (l.leap) leaps.unshift(n - 1) }
+      found[step] = { edges, leaps }
+    }
+    next.delete(to)
+    layer = next
+  }
+  return found
+
+  /** Keep only labels no other beats on lateness, freedom and support at once. @param {Map<number, Label[]>} map @param {Label} l */
+  function keep(map, l) {
+    const rivals = map.get(l.at) ?? []
+    if (rivals.some(r => r.late <= l.late && r.cost <= l.cost && r.carried <= l.carried && r.leapt <= l.leapt)) return
+    map.set(l.at, [...rivals.filter(r => !(l.late <= r.late && l.cost <= r.cost && l.carried <= r.carried && l.leapt <= r.leapt)), l]
+      .sort((a, b) => a.cost - b.cost).slice(0, 8))
+  }
+}
+
+/**
+ * Answer "connect a and b" as truthfully as the graph allows.
+ * @param {Index} ix @param {number} a @param {number} b @param {Options} [options]
+ * @returns {{ kind: 'forward'|'backward', chains: (Path|undefined)[] } | { kind: 'common', root: number, toA: Path, toB: Path } | { kind: 'none' }}
+ */
+export function connect(ix, a, b, options = {}) {
+  for (const allowLeaps of [false, true]) {
+    const forward = chains(ix, a, b, { ...options, allowLeaps })
+    if (forward.length) return { kind: 'forward', chains: forward }
+    const backward = chains(ix, b, a, { ...options, allowLeaps })
+    if (backward.length) return { kind: 'backward', chains: backward }
+    if (!allowLeaps) {
+      const shared = commonCause(ix, a, b, options)
+      if (shared) return shared
+    }
+  }
+  return { kind: 'none' }
+}
+
+/** The nearest thing that led to both. @param {Index} ix @param {number} a @param {number} b @param {Options} options */
+function commonCause(ix, a, b, options) {
+  const banned = options.banned ?? new Set()
+  const da = distancesTo(ix, a, banned, 6), db = distancesTo(ix, b, banned, 6)
+  const roots = [...da.keys()]
+    .filter(n => n !== a && n !== b && db.has(n) && ix.nodes[n]?.kind !== 'phenomenon')
+    .sort((x, y) => (da.get(x) ?? 0) + (db.get(x) ?? 0) - (da.get(y) ?? 0) - (db.get(y) ?? 0))
+  for (const root of roots.slice(0, 80)) {
+    const toA = chains(ix, root, a, { ...options, maxSteps: 7 }).find(Boolean)
+    const toB = toA && chains(ix, root, b, { ...options, maxSteps: 7 }).find(Boolean)
+    if (toA && toB) return { kind: /** @type {const} */ ('common'), root, toA, toB }
+  }
+  return null
+}
+
+/** @param {string} s */
+export const fold = s => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** How a concept is written in an address. @param {string} title */
+export const slug = title => fold(title.replace(/['’]/g, '').normalize('NFKD').replace(/\p{M}/gu, '')).replace(/[^\p{L}\p{N} ]/gu, '').replace(/ +/g, '-')
+
+/** @type {Map<string, string>} Worked out once for each name, as the page asks again whenever a link is added. */
+const written = new Map()
+/** @param {string} name */
+const address = name => { let s = written.get(name); if (s === undefined) written.set(name, s = slug(name)); return s }
+
+/** Every concept by its address, under its other names too. A title beats another concept's other name, then the better connected wins. @param {Index} ix */
+export function slugs(ix) {
+  /** @type {Map<string, number>} */
+  const map = new Map()
+  const links = (/** @type {number} */ i) => (ix.in[i]?.length ?? 0) + (ix.out[i]?.length ?? 0)
+  ix.nodes.forEach((n, i) => { const s = address(n.title), other = map.get(s); if (other === undefined || links(i) > links(other)) map.set(s, i) })
+  /** @type {Map<string, number>} */
+  const other = new Map()
+  ix.nodes.forEach((n, i) => n.aka.forEach(t => { const s = address(t), had = other.get(s); if (s && !map.has(s) && (had === undefined || links(i) > links(had))) other.set(s, i) }))
+  for (const [s, i] of other) map.set(s, i)
+  return map
+}
+
+/** @param {number|null} y */
+export const yearText = y => (y === null ? '' : y < 0 ? `${-y} BC` : `${y}`)
+
+/**
+ * What a chain did to its last concept. It can end at something already there when the chain arrived, but didn't lead to it.
+ * @param {Index} ix @param {Path} path
+ */
+export function verb(ix, path) {
+  const e = /** @type {Edge} */ (ix.edges[path.edges.at(-1) ?? -1]), there = /** @type {Node} */ (ix.nodes[e.to])
+  if (e.weakens) return 'weakened'
+  const late = Math.max(...path.edges.map(i => ix.nodes[ix.edges[i]?.from ?? -1]?.year ?? -Infinity))
+  return there.year !== null && late > there.year + slack(late) ? 'fed into' : 'led to'
+}
+
+/**
+ * What to say about a and b: the headline, and the one chain to show. The page and the share card both use this.
+ * @param {Index} ix @param {number} a @param {number} b @param {number} steps wanted, or 0 for the shortest @param {Options} [options]
+ */
+export function answer(ix, a, b, steps, options) {
+  const A = ix.nodes[a]?.title ?? '', B = ix.nodes[b]?.title ?? ''
+  const result = connect(ix, a, b, options)
+  if (result.kind === 'none') return { result, path: null, steps: 0, lengths: /** @type {number[]} */ ([]), headline: `Cold case: no chain of causes joins ${A} and ${B}` }
+  if (result.kind === 'common') {
+    const path = result.toB.edges.length > result.toA.edges.length ? result.toB : result.toA
+    return { result, path, steps: 0, lengths: [], headline: `Neither led to the other, but ${ix.nodes[result.root]?.title} led to both` }
+  }
+  const lengths = result.chains.flatMap((c, n) => (c ? [n] : []))
+  const n = steps ? lengths.reduce((x, y) => (Math.abs(y - steps) < Math.abs(x - steps) ? y : x)) : lengths[0] ?? 0
+  const [first, last] = result.kind === 'forward' ? [A, B] : [B, A]
+  const path = result.chains[n] ?? null
+  return { result, path, steps: n, lengths, headline: `${first} ${path ? verb(ix, path) : 'led to'} ${last} in ${n} step${n === 1 ? '' : 's'}${path?.leaps.length ? ', if you allow one leap' : ''}` }
+}
+
+/** The concepts along a chain, first to last. @param {Index} ix @param {Path} path */
+export const along = (ix, path) => path.edges.flatMap((i, k) => { const e = /** @type {Edge} */ (ix.edges[i]); return k ? [e.to] : [e.from, e.to] })
+
+/** @param {Index} ix @param {Path} path */
+export const stops = (ix, path) => along(ix, path).map(i => ({ title: ix.nodes[i]?.title ?? '', when: yearText(ix.nodes[i]?.year ?? null) }))

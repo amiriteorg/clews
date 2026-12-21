@@ -1,0 +1,36 @@
+# Clews on a shared machine: its own network, no open ports, reachable from outside only through its own Cloudflare Tunnel.
+#   docker compose -f compose.yml up -d            the app, on 127.0.0.1:7055
+#   docker compose -f compose.yml --profile public up -d   and the tunnel, which needs tunnel.token beside this file
+name: clews
+services:
+  app:
+    image: clews:latest
+    restart: unless-stopped
+    # Links are checked with the key in llm.key beside this file (owner 1000, mode 400). Behind the tunnel the visitor is in a header.
+    environment: { PUBLIC_URL: "https://clews.app", LLM_API_KEY_FILE: /run/secrets/llm, VISITOR_HEADER: cf-connecting-ip }
+    secrets: [llm]
+    volumes: ["./data:/app/data"]
+    ports: ["127.0.0.1:7055:8080"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 6g
+    cpus: 4
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/find?q=rome').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 60s
+      start_period: 30s
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [public]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/token"]
+    secrets: [token]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+secrets:
+  token: { file: ./tunnel.token }
+  llm: { file: ./llm.key }

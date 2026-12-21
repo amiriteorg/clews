@@ -1,0 +1,257 @@
+# Starting points: broad, well-connected causes and effects across eras and fields. `grow` follows the graph from here.
+Fall of the Western Roman Empire
+Blockchain
+Bitcoin
+Printing press
+Reformation
+Black Death
+Agriculture
+Neolithic Revolution
+Writing
+Alphabet
+Money
+Coin
+Bronze Age
+Late Bronze Age collapse
+Iron Age
+Peloponnesian War
+Hellenistic period
+Punic Wars
+Pax Romana
+Crisis of the Third Century
+Christianity
+Spread of Christianity
+Constantine the Great and Christianity
+Migration Period
+Plague of Justinian
+Early Muslim conquests
+Islamic Golden Age
+Translation movement
+Feudalism
+Viking Age
+Norman Conquest
+Magna Carta
+Crusades
+Mongol invasions and conquests
+Silk Road
+Great Famine of 1315–1317
+Little Ice Age
+Hundred Years' War
+Commercial Revolution
+Bank
+Double-entry bookkeeping
+Renaissance
+Renaissance humanism
+Fall of Constantinople
+Age of Discovery
+Columbian exchange
+Spanish colonization of the Americas
+Atlantic slave trade
+Potato
+Sugar
+Coffee
+Coffeehouse
+Tobacco
+Peace of Westphalia
+Thirty Years' War
+Counter-Reformation
+Scientific Revolution
+Scientific method
+Telescope
+Microscope
+Calculus
+Newton's laws of motion
+Age of Enlightenment
+Glorious Revolution
+Capitalism
+Joint-stock company
+Dutch East India Company
+Stock market
+Central bank
+Mercantilism
+Industrial Revolution
+Steam engine
+British Agricultural Revolution
+Enclosure
+Cotton gin
+Textile industry
+Coal
+Rail transport
+Urbanization
+Seven Years' War
+American Revolution
+Constitution of the United States
+French Revolution
+Napoleonic Wars
+Congress of Vienna
+Haitian Revolution
+Louisiana Purchase
+Abolitionism
+American Civil War
+Latin American wars of independence
+Romanticism
+Nationalism
+Revolutions of 1848
+Marxism
+Trade union
+Socialism
+Great Famine (Ireland)
+Opium Wars
+Meiji Restoration
+Scramble for Africa
+Imperialism
+Darwinism
+On the Origin of Species
+Eugenics
+Germ theory of disease
+Vaccine
+Sanitation
+Cholera
+Antibiotic
+Penicillin
+Electricity
+Electric light
+Telegraphy
+Telephone
+Radio
+Television
+Photography
+Film
+Internal combustion engine
+Automobile
+Assembly line
+Petroleum
+Airplane
+World War I
+Treaty of Versailles
+Russian Revolution
+Spanish flu
+Roaring Twenties
+Wall Street Crash of 1929
+Great Depression
+New Deal
+Keynesian economics
+Nazism
+World War II
+The Holocaust
+Manhattan Project
+Nuclear weapon
+Special relativity
+Quantum mechanics
+Nuclear fission
+Cold War
+Space Race
+Sputnik 1
+Apollo program
+Marshall Plan
+United Nations
+European Union
+Bretton Woods system
+Nixon shock
+1973 oil crisis
+Decolonization
+Partition of India
+State of Israel
+Arab–Israeli conflict
+Iranian Revolution
+Soviet–Afghan War
+September 11 attacks
+War on terror
+Iraq War
+Arab Spring
+Vietnam War
+Counterculture of the 1960s
+Civil rights movement
+Women's suffrage
+Feminism
+Combined oral contraceptive pill
+Sexual revolution
+Green Revolution
+Haber process
+Fertilizer
+Population growth
+Transistor
+Integrated circuit
+Computer
+Turing machine
+Cryptanalysis of the Enigma
+Cryptography
+Public-key cryptography
+Cypherpunk
+Internet
+ARPANET
+World Wide Web
+Personal computer
+Smartphone
+Social media
+Dot-com bubble
+2008 financial crisis
+Artificial intelligence
+Deep learning
+Video game
+Graphics processing unit
+Globalization
+Containerization
+Neoliberalism
+Dissolution of the Soviet Union
+Chernobyl disaster
+Fall of the Berlin Wall
+Chinese economic reform
+Great Leap Forward
+Chinese Communist Revolution
+Climate change
+Greenhouse effect
+Deforestation
+Extinction event
+Cretaceous–Paleogene extinction event
+Evolution of mammals
+Great Oxidation Event
+Cambrian explosion
+Human evolution
+Control of fire by early humans
+Plate tectonics
+Volcanic winter
+1815 eruption of Mount Tambora
+Year Without a Summer
+Frankenstein
+Bicycle
+Jazz
+Blues
+Rock and roll
+Hip-hop
+Democracy
+Athenian democracy
+Philosophy
+Aristotelianism
+Gunpowder
+Compass
+Paper
+Glass
+Lens
+Eyeglasses
+Mathematics in the medieval Islamic world
+Hindu–Arabic numeral system
+Education
+Literacy
+Public education
+Prohibition in the United States
+Organized crime
+COVID-19 pandemic
+HIV/AIDS
+Refrigeration
+Air conditioning
+Suburbanization
+Fast food
+Obesity
+Inflation
+Famine
+Tulip mania
+South Sea Company
+Insurance
+Slavery
+Colonialism
+Racism
+Apartheid
+Rwandan genocide
+Yugoslav Wars
+Brexit

@@ -1,0 +1,27 @@
+{
+  "name": "clews",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "cw": "node src/cli.ts",
+    "start": "node src/serve.ts",
+    "test": "node --test \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "brand": "node brand/make.mjs",
+    "three": "esbuild web/vendor/three.entry.js --bundle --minify --format=esm --target=es2022 --legal-comments=eof --outfile=web/vendor/three.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "opentype.js": "^2.0.2",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

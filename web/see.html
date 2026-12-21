@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>See it all · Clews</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="icon.svg" type="image/svg+xml" sizes="any">
+<link rel="icon" href="icon-96.png" type="image/png" sizes="96x96">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Pick one thing and watch everything it led to spread out from it, or see all of history as a ball of thread.">
+<!--share-->
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="see.css">
+</head>
+<body data-view="ripple">
+<canvas id="view" aria-label="A turning picture of causes and effects. The words beside it say the same."></canvas>
+<div id="names" aria-hidden="true"></div>
+<header><h1><a href="./" aria-label="Clews, back to the start"><img src="icon.svg" alt="" width="34" height="34"><span>Clews</span></a></h1>
+  <div id="views" role="group" aria-label="View"><button type="button" value="ripple" aria-pressed="true">Ripple</button><button type="button" value="ball" aria-pressed="false">Ball</button><button type="button" value="reach" aria-pressed="false">Reach</button></div></header>
+<main id="panel">
+  <form id="ask" autocomplete="off">
+    <div class="field"><input id="of" role="combobox" aria-label="Concept" aria-expanded="false" aria-autocomplete="list" aria-controls="of-list" spellcheck="false"><ul id="of-list" role="listbox" aria-label="Matching concepts" hidden></ul></div>
+    <button type="button" id="way">led to</button>
+    <p id="sum" aria-live="polite"></p>
+  </form>
+  <h2 id="title" hidden></h2>
+  <p id="note">Loading the graph…</p>
+  <div id="rings" class="lengths" role="group" aria-label="Steps shown"></div>
+  <ol id="stops"></ol>
+  <div id="acts" class="bar"></div>
+</main>
+<script type="module" src="see.js"></script>
+</body>
+</html>

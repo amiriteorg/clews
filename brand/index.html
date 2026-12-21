@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clews brand kit</title>
+<meta name="claude:search" content="The brand kit for Clews, an app that finds chains of cause and effect between concepts. Shows the wound-circle mark and logo files, the black, white and single red palette with contrast figures, the Familjen Grotesk type scale, the red thread and its construction, wording, and rules for use. A brand guideline or style guide page.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="../web/icon.svg">
+<link rel="stylesheet" href="tokens.css">
+<style>
+@font-face { font-family: 'Familjen Grotesk'; src: url(../web/fonts/familjen-latin.woff2) format('woff2'); font-weight: 400 700 }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.5 var(--font); overflow-x: clip }
+section, header { padding: clamp(40px, 6vw, 88px) max(16px, 5vw, calc(50vw - 600px)) }
+.night { background: var(--paper-night); color: var(--ink-night) } .red { background: var(--thread); color: #fff }
+h1 { font-size: clamp(36px, 5.4vw, 52px); line-height: 1.02; letter-spacing: -.035em; margin: 40px 0 12px; max-width: 16ch }
+h2 { font-size: clamp(27px, 3.6vw, 40px); line-height: 1.08; letter-spacing: -.03em; margin: 0 0 14px; max-width: 24ch }
+h3 { font-size: 19px; letter-spacing: -.01em; margin: 0 0 4px } p { margin: 0 0 14px; max-width: 64ch } img { max-width: 100%; display: block }
+#line { display: block; width: 100%; height: 300px; margin-top: 36px; overflow: visible } #line text { font: 700 15px var(--font); fill: var(--ink) } #line .y { font-weight: 400; fill: var(--graphite) }
+.logos { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 32px }
+.logos figure { margin: 0; display: grid; place-items: center; height: 190px; padding: 24px; box-shadow: inset 0 0 0 .5px var(--rule) } .logos img { width: min(270px, 90%) }
+.build { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin-top: 32px } .build svg { width: 100%; height: 220px; display: block; margin-bottom: 16px }
+.swatches { display: grid; grid-template-columns: 3fr 3fr 1.4fr 1.4fr; margin: 32px 0 0 }
+.swatches div { padding: 18px; min-height: 230px; display: flex; flex-direction: column; justify-content: flex-end; line-height: 1.35; font-size: 15px } .swatches b { font-size: 20px }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 32px }
+.type { border-top: 1.5px solid; padding: 16px 0; display: grid; grid-template-columns: 1fr 260px; align-items: baseline; gap: 20px } .type small { font-size: 15px; color: var(--graphite) }
+table { width: 100%; border-collapse: collapse; margin-top: 24px } th, td { text-align: left; padding: 13px 20px 13px 0; border-top: 1.5px solid var(--rule); vertical-align: top; width: 50% } th { border: 0 }
+code { font-size: 15px; overflow-wrap: anywhere }
+@media (max-width: 720px) { .logos, .three, .build { grid-template-columns: 1fr } .swatches { grid-template-columns: 1fr 1fr } .swatches div { min-height: 150px } .type { grid-template-columns: 1fr; gap: 2px } .logos figure { height: 140px } #line { height: 200px } }
+</style>
+</head>
+<body>
+<header>
+  <img src="logo/logo.svg" alt="Clews" width="300">
+  <h1>Pull one thread and follow it</h1>
+  <p>A clew is a ball of thread. Theseus followed one out of the labyrinth, and that is how “clue” got its meaning. The detective’s wall of string, reduced to one line: a wound circle, a strand that leaves it, and a stop for every cause.</p>
+  <svg id="line" role="img" aria-label="A red line leaving a wound circle, through a chain of real causes"></svg>
+</header>
+<section class="night">
+  <h2>The mark is built, not drawn</h2>
+  <div class="build">
+    <div><svg id="b1" viewBox="-130 -110 260 220"></svg><h3>Three equal parts</h3><p>A circle, split every 120°. Each part’s strands run straight into the edge of the next.</p></div>
+    <div><svg id="b2" viewBox="-130 -110 260 220"></svg><h3>Five strands each</h3><p>The gap is always 38% of the spacing. App icons use four strands, so they hold at 16 pixels.</p></div>
+    <div><svg id="b3" viewBox="-110 -110 330 220"></svg><h3>One leaves</h3><p>The strand below the middle runs out to the right, because causes run left to right, and ends in the effect.</p></div>
+  </div>
+</section>
+<section>
+  <h2>Use it in red, black or white</h2>
+  <div class="logos">
+    <figure><img src="logo/logo.svg" alt="Logo on white"></figure>
+    <figure class="night"><img src="logo/logo-night.svg" alt="Logo on black"></figure>
+    <figure class="red"><img src="logo/logo-white.svg" alt="White logo on red"></figure>
+    <figure><img src="logo/logo-black.svg" alt="One-ink black logo"></figure>
+    <figure class="night"><img src="logo/mark-white.svg" alt="White mark on black" style="width:150px"></figure>
+    <figure><img src="../web/icon.svg" alt="App icon" style="width:104px"></figure>
+  </div>
+  <div class="three">
+    <div><h3>Space</h3><p>Keep the radius of the circle clear on every side.</p></div>
+    <div><h3>Smallest size</h3><p>The full logo stops at 96 pixels or 25 mm wide. Below that, use the app icon.</p></div>
+    <div><h3>Don’t</h3><p>Don’t turn the mark, bend its strand, add shading or yarn texture, or set the name in another typeface.</p></div>
+  </div>
+</section>
+<section style="padding-top:0">
+  <h2>Red is only ever the thread</h2>
+  <p>Everything else is black on white, or white on black at night. If something is red, it joins a cause to an effect or it is the mark. Buttons, headings and warnings are never red.</p>
+  <div class="swatches">
+    <div style="background:var(--thread);color:#0b0b0d"><b>Thread</b>#FF1F35<br>The line and the mark. At night #FF3347</div>
+    <div style="background:var(--ink);color:#fff"><b>Ink</b>#0B0B0D<br>Text, stops, the page at night. On paper 19.7 to 1</div>
+    <div style="background:#fff;box-shadow:inset 0 0 0 1.5px var(--rule)"><b>Paper</b>#FFFFFF<br>The page by day</div>
+    <div style="background:var(--graphite);color:#fff"><b>Graphite</b>#5B5B63<br>Quotes and dates. On paper 6.7 to 1</div>
+  </div>
+  <p style="margin-top:18px">Red words, such as “Caused”, use the deeper #D9001F on paper (5.3 to 1) and #FF5A69 on ink (6.5 to 1), because #FF1F35 is too light for small text.</p>
+</section>
+<section style="padding-top:0">
+  <h2>One typeface, Familjen Grotesk</h2>
+  <p>Open source under the SIL licence. It ships with the app, so nothing loads from elsewhere.</p>
+  <div class="type"><span style="font-size:clamp(32px,5vw,52px);font-weight:700;line-height:1.05;letter-spacing:-.035em">How did we get here?</span><small>Title: bold, 34 to 52 px, tracking −3.5%</small></div>
+  <div class="type"><span style="font-size:28px;font-weight:700;line-height:1.15;letter-spacing:-.02em">Treaty of Versailles</span><small>Concept: bold, 22 to 34 px, tracking −2%</small></div>
+  <div class="type"><span style="font-weight:500"><b style="color:var(--thread-text)">Made possible</b>: missile technology provided rockets capable of reaching orbit</span><small>Link: medium, 17 px, its verb in red</small></div>
+  <div class="type"><span style="font-size:16px;color:var(--graphite)">“The launching of satellites was enabled by developments in ballistic missile capabilities since the end of World War II.”</span><small>Evidence: regular, 16 px, graphite</small></div>
+</section>
+<section class="night">
+  <h2>Every line is a real case</h2>
+  <p>A stop on the line is a concept in the graph, in its true order. Never draw the line as decoration, and never invent a chain for an ad. The example on this page and the default share card are read out of the graph when the files are built, and the build fails if that chain no longer exists.</p>
+  <img src="../web/card.png" alt="A share card: Treaty of Versailles led to Internet in 5 steps" width="760" style="margin-top:28px">
+</section>
+<section>
+  <h2>It talks like a detective who shows the evidence</h2>
+  <p>Say what led to what, and how. If a link is weak, show the quote and let people reject it. Never “proves”, and never “everything is connected”.</p>
+  <table>
+    <tr><th>Say</th><th>Not</th></tr>
+    <tr><td>Treaty of Versailles led to Internet in 5 steps</td><td>Discover the hidden link between Versailles and your phone!</td></tr>
+    <tr><td>Cold case: no chain of causes joins these two</td><td>Oops! No results found</td></tr>
+    <tr><td>Led to, if you allow one leap</td><td>Led to</td></tr>
+    <tr><td>I don’t buy it, find another way</td><td>Report incorrect relationship</td></tr>
+    <tr><td>Case, thread, step, evidence</td><td>Query, path, edge, data</td></tr>
+  </table>
+</section>
+<section>
+  <h2>Files</h2>
+  <p>Logos are in <code>brand/logo</code> as SVG with outlined type. Colours are in <code>brand/tokens.css</code>. App icons and the default share card are in <code>web</code>. All of them come from <code>web/scene.js</code>, so change the drawing there and run <code>npm run brand</code>.</p>
+</section>
+<script type="module">
+import { clew, DAY, NIGHT, scene, weave } from '../web/scene.js'
+const CHAIN = /*CHAIN*/[{"title":"Treaty of Versailles","when":"1919"},{"title":"V-2 rocket","when":"1942"},{"title":"Ballistic missile","when":"1944"},{"title":"Sputnik 1","when":"1957"},{"title":"DARPA","when":"1958"},{"title":"Internet","when":"1969"}]/*END*/
+const $ = id => document.getElementById(id), line = $('line')
+const ro = new ResizeObserver(() => { line.innerHTML = scene(CHAIN, line.clientWidth, line.clientHeight, DAY) })
+ro.observe(line)
+const { width, exit } = weave(5), red = NIGHT.thread
+const spokes = [0, 120, 240].map(a => `<line x2="100" transform="rotate(${a})" stroke="${red}" stroke-width="3"/>`).join('')
+$('b1').innerHTML = `<circle r="98.5" fill="none" stroke="${red}" stroke-width="3"/>${spokes}`
+$('b2').innerHTML = clew(red)
+$('b3').innerHTML = `<g opacity=".35">${clew('#fff')}</g><path d="M-4,${exit}H180" stroke="${red}" stroke-width="${width}"/><circle cx="184" cy="${exit}" r="24" fill="${red}"/>`
+</script>
+</body>
+</html>

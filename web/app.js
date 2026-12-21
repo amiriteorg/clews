@@ -339,22 +339,21 @@ async function start(base, cases) {
     let trip = null, brink = edge
     lists.forEach(({ box, steps }, t) => {
       const b = box.getBoundingClientRect()
-      if (b.top > H || b.bottom < eye - H * .4) return
-      const near = Math.min(1, (H - b.top) / (low ? H - edge : eye), 1 - (eye - b.bottom) / (H * .4))
+      // On a phone the way back to the whole ball begins as the last text leaves, and is over before the ending has arrived.
+      const leave = low ? eye + H * .2 : eye, near = Math.min(1, (H - b.top) / (low ? H - edge : eye), 1 - (leave - b.bottom) / (H * .4))
+      if (near <= 0) return
       let s = 0, line = steps[0]?.rest
       steps.forEach(({ li, h, rest }, k) => {
         const r = li.getBoundingClientRect(); if (r.top > (low ? rest : eye)) return
         const u = Math.max(0, Math.min(1, low ? (rest + h - r.bottom) / h : ((eye - r.top) / r.height - .35) / .65)), e = u * u * (3 - 2 * u)
         s = k + e; line = rest + ((steps[k + 1]?.rest ?? rest) - rest) * e
       })
-      if (!trip || near > trip.near) { trip = { t, s: Math.min(s, steps.length - 1), near }; brink = Math.max(line, b.top) }
+      if (!trip || near > trip.near) { trip = { t, s: Math.min(s, steps.length - 1), near }; brink = Math.max(line, b.top); if (low && b.bottom < leave && !$('finale').hidden) brink = Math.max(brink, brink + ($('finale').firstChild.getBoundingClientRect().top - brink) * (1 - near)) }
     })
     // The question makes way as the reading starts, and the ending takes its place.
-    const gone = Math.max(0, Math.min(1, scrollY / (H * (low ? .24 : .42)))), final = !$('finale').hidden && $('finale').getBoundingClientRect().top < H * .55
+    const gone = Math.max(0, Math.min(1, scrollY / (H * (low ? .24 : .42)))), final = !$('finale').hidden && $('finale').getBoundingClientRect().top < H * (document.body.classList.contains('ending') ? .7 : .55)
     $('hero').style.opacity = 1 - gone * gone; document.body.classList.toggle('reading', trip?.near > .04); document.body.classList.toggle('ending', final)
-    if (final) { const sum = $('finale').firstChild; world.finish(true, document.querySelector('header').offsetHeight, H - sum.offsetHeight - 40) } else world.finish(false)
-    // Past the ending the scene goes up with its words, so that they never slide over it.
-    const past = final ? Math.max(0, H - $('finale').getBoundingClientRect().bottom) : 0; $('space').style.translate = past ? `0 ${-past}px` : ''
+    if (final) { const sum = $('finale').firstChild; world.finish(true, document.querySelector('header').offsetHeight, H - sum.offsetHeight + 4) } else world.finish(false)
     if (low) {
       document.querySelector('header').style.opacity = 1 - gone * gone
       $('shelf').style.visibility = trip ? 'visible' : 'hidden'; $('shelf').style.translate = `0 ${brink}px`

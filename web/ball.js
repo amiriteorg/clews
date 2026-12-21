@@ -39,9 +39,9 @@ export function layout(ix) {
     spread(.94)
     return v
   }
-  const h = across(1, 30), turn = across(9_001, 9), at = new Float32Array(n * 3)
+  const h = ix.spot?.h ?? across(1, 30), turn = ix.spot?.turn ?? across(9_001, 9), at = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) { const r = radius(time[i] + (noise(i, 77) - .5) * .012); direction(h[i] * 2 - 1, turn[i]).forEach((v, d) => { at[i * 3 + d] = v * r }) }
-  return { at, time, dated }
+  return { at, time, dated, h, turn }
 }
 
 /** A direction part of the way from one to another, along the shortest way round. */

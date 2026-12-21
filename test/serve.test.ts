@@ -45,6 +45,17 @@ test('the graph is compressed and revalidated', async () => {
   assert.equal((await fetch(`${base}/graph.json`, { headers: { 'If-None-Match': res.headers.get('etag')! } })).status, 304)
 })
 
+test('the map comes first, and the sentences in parts that may be kept as long as the graph is the same', async () => {
+  const res = await fetch(`${base}/map.json`), map = await res.json() as { of: string; titles: string[] }
+  assert.equal(map.titles.length, 5); assert.equal((await fetch(`${base}/map.json`, { headers: { 'If-None-Match': res.headers.get('etag')! } })).status, 304)
+  const html = await (await fetch(`${base}/b/c`)).text(), parts = [...html.matchAll(/href="(words\/[^"]+)"/g)].map(m => m[1]!)
+  assert.ok(parts.length > 0 && !html.includes('href="graph.json"'))
+  const got = await Promise.all(parts.map(p => fetch(`${base}/${p}`))); assert.ok(got.every(g => /immutable/.test(g.headers.get('cache-control')!)))
+  assert.deepEqual((Object.assign({}, ...await Promise.all(got.map(g => g.json()))) as any).B.links.C, [['q', 'h']])
+  assert.equal((await fetch(`${base}/words/older/3.json`)).headers.get('cache-control'), 'no-store')
+  for (const p of ['128', '-1', 'x']) assert.equal((await fetch(`${base}/words/${map.of}/${p}.json`)).status, 404)
+})
+
 test('leads can be searched and checked, only from our own page and within the daily limit', async () => {
   assert.equal((await (await fetch(`${base}/api/find?q=lo`)).json() as any)[0].title, 'Lone')
   assert.equal((await post('trails', { from: 'Lone', to: 'Lone too' }, { 'Sec-Fetch-Site': 'cross-site' })).status, 403)

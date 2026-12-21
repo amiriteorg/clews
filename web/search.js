@@ -3,9 +3,9 @@
 /**
  * @typedef {'event'|'development'|'phenomenon'|'person'} Kind
  * @typedef {{ title: string, kind: Kind, year: number|null, end: number|null, about: string, aka: string[] }} Node
- * @typedef {{ article: number, quote: string, how: string, strength: number, relation: string, mine?: boolean, lead?: boolean }} Evidence  mine: checked by the visitor's own model; lead: checked by nobody
+ * @typedef {{ article: number, quote: string, how: string, strength: number, relation: string, mine?: boolean, lead?: boolean, words?: string[] }} Evidence  words: the telling ones, when the sentence itself has yet to come; mine: checked by the visitor's own model; lead: checked by nobody
  * @typedef {{ from: number, to: number, weakens: boolean, weight?: number, evidence: Evidence[] }} Edge  weight: how much it mattered to the effect, 0 to 3
- * @typedef {{ nodes: Node[], edges: Edge[], articles: [string, number][] }} Graph
+ * @typedef {{ nodes: Node[], edges: Edge[], articles: [string, number][], spot?: { h: ArrayLike<number>, turn: ArrayLike<number> } }} Graph  spot: where in the ball everything goes, when that has been worked out already
  * @typedef {Graph & { out: number[][], in: number[][] }} Index
  * @typedef {{ edges: number[], leaps: number[], cost: number }} Path  cost: how much of a stretch the whole chain is, lower is better; leaps: positions in the chain of links that go on through a concept the chain didn't bring about
  * @typedef {{ carry: number[], whole: number, surprise: number, tale: string }} Story  what a model that read the chain whole made of it. whole: how believable, 1 to 5; carry: how well each stop in the middle carries it on, 0 to 3
@@ -39,7 +39,9 @@ const doubt = e => -Math.log(1 - e.evidence.reduce((miss, v) => miss * (1 - (ODD
 /** @type {WeakMap<Edge, Set<string>>} */
 const spoken = new WeakMap()
 /** The telling words of a link's sentence. @param {Edge} e */
-function wordsOf(e) { let w = spoken.get(e); if (!w) spoken.set(e, w = new Set(e.evidence.slice(0, 1).flatMap(v => `${v.quote} ${v.how}`.toLowerCase().match(/[a-z]{5,}/g) ?? []))); return w }
+function wordsOf(e) { let w = spoken.get(e); if (!w) spoken.set(e, w = new Set(wordsIn(e))); return w }
+/** @param {{ evidence: Evidence[] }} e @returns {string[]} */
+export const wordsIn = e => e.evidence.slice(0, 1).flatMap(v => v.words ?? `${v.quote} ${v.how}`.toLowerCase().match(/[a-z]{5,}/g) ?? [])
 
 /**
  * How much of a stretch it is to go on along `e` after `before`. Every link of a chain can hold while the chain says nothing, so this

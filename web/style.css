@@ -61,7 +61,7 @@ h1 { display: flex; align-items: center; gap: 10px; font-size: 28px; line-height
 #p-says { min-height: 3em; max-width: 92ch; color: var(--soft) } #p-says b { color: var(--ink) } #p-says.cold b { color: var(--accent) }
 #p-list { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; min-height: 144px } #p-list > * { grid-column: span 2 } #p-list > :nth-last-child(2):nth-child(3n + 1), #p-list > :nth-child(3n + 1):nth-last-child(2) ~ *, #p-list:has(> :last-child:nth-child(4)) > * { grid-column: span 3 } #p-list > :only-child { grid-column: 1 / -1 }
 #p-list button { display: flex; flex-direction: column; justify-content: center; min-height: 68px; padding: 8px 16px; border: 1.5px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); text-align: left; font-size: 19px; line-height: 1.15; font-weight: 700; pointer-events: auto }
-#p-list small { margin-top: 3px; font-size: 14px; font-weight: 400; color: var(--soft) } #p-list button:focus-visible { border-color: var(--thread) } @media (hover: hover) { #p-list button:hover { border-color: var(--thread) } } #p-list .end { background: var(--thread); border-color: var(--thread); color: #fff } #p-list .end small { color: inherit }
+#p-list small { margin-top: 3px; font-size: 14px; font-weight: 400; color: var(--soft) } #p-list button:focus-visible { border-color: var(--thread) } @media (hover: hover) { #p-list button:hover { border-color: var(--thread) } } #p-list .end { background: #d4142e; border-color: #d4142e; color: #fff } #p-list .end small { color: inherit }
 #pull .go { background: var(--ink); color: var(--bg); border-color: var(--ink) } #p-count { flex: none; font-variant-numeric: tabular-nums }
 
 ol { list-style: none; margin: 0; padding: 0 }
@@ -82,7 +82,7 @@ blockquote { margin: 12px 0 8px; color: var(--soft) }
 #tip { position: fixed; left: 0; top: 0; will-change: translate; z-index: 4; width: max-content; max-width: min(300px, calc(100% - 20px)); padding: 10px 14px 12px; background: var(--ink); color: var(--bg); border-radius: 4px; line-height: 1.3; pointer-events: none }
 #tip.open { pointer-events: auto; inset: 88px var(--side) auto auto; translate: none !important; width: min(380px, 40vw); max-width: none; padding: 16px 18px 18px } #tip.open b { font-size: 24px; letter-spacing: -.02em; line-height: 1.15 } #tip p { margin: 10px 0 0 } #tip.open p b { display: inline; font-size: inherit; letter-spacing: 0 }
 #tip b { display: block; font-size: 18px } #tip span { display: block; font-size: 15px; opacity: .8 }
-#tip div { display: flex; gap: 8px; margin-top: 8px } #tip .best { margin-top: 14px; width: 100%; background: var(--thread); color: #fff } #tip button { height: 44px; padding: 0 14px; border: 0; border-radius: 3px; background: var(--bg); color: var(--ink); font-weight: 700 }
+#tip div { display: flex; gap: 8px; margin-top: 8px } #tip .best { margin-top: 14px; width: 100%; background: #d4142e; color: #fff } #tip button { height: 44px; padding: 0 14px; border: 0; border-radius: 3px; background: var(--bg); color: var(--ink); font-weight: 700 }
 dialog:focus { outline: 0 } dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(100svh - 24px); padding: 14px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--bg); color: var(--ink) } dialog::backdrop { background: #000a }
 #model { padding: clamp(20px, 5vw, 32px) } #model form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 } #model h2 { margin: 0 0 8px; font-size: 32px; line-height: 1.05; letter-spacing: -.03em } #model p { margin: 0; color: var(--soft); line-height: 1.45 }
 #model label { margin: 18px 0 6px; font-weight: 700; font-size: 15px } #model :is(input:not([type=checkbox]), select) { width: 100%; height: 48px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); font: 500 17px 'Familjen Grotesk', 'Segoe UI', sans-serif; text-overflow: ellipsis }
@@ -142,6 +142,7 @@ footer { position: relative; padding: 56px var(--side) 64px; background: var(--b
   #steps li > div { position: sticky; width: 100%; padding: 2px 0 20px; mask-image: linear-gradient(transparent var(--cut, 0px), #000 calc(var(--cut, 0px) + min(var(--cut, 0px), 44px))) }
   h3 { font-size: clamp(30px, 9vw, 44px) } .about { margin-bottom: 14px } .how { font-size: 19px } blockquote { font-size: 16px; line-height: 1.45 }
   #player { inset: auto 0 0; width: auto; padding: 14px calc(var(--side) - 10px) calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 18px) }
+  #track { margin-right: 10px } @media (max-height: 600px) { .sum .bar button:nth-child(n+5) { display: none } }
   #case .bar { gap: 6px } #case .bar button { padding: 0 13px } .sum .bar button { flex: 1 1 40%; height: auto; min-height: 46px; padding: 8px 10px; line-height: 1.2 }
   #more { display: contents }
   /* Whatever is picked gets the whole screen, with its card at the foot. */

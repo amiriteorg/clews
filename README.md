@@ -20,6 +20,8 @@ The brand kit is in [brand/index.html](brand/index.html). `npm start` doesn't se
 
 There are two graphs. The **checked graph** (`web/graph.json`) is small, and every link in it has been read by a model. The **leads** (`data/leads`) cover all of Wikipedia, and nobody has checked them.
 
+The page doesn't load the checked graph whole. It gets its map first (`web/map.js`): names, dates, links and where everything lies in the ball, a sixth of the size. The quotes come in 128 parts, a few at a time, when somebody is about to read them. The map finds exactly the chains the whole graph does, and a test holds it to that.
+
 1. The page looks in the checked graph first. That takes milliseconds and needs no server.
 2. If there is no chain, the server searches the leads for the likeliest ones.
 3. A model reads the sentence behind each link on those chains. Links that don't hold snap, and the search goes round them, until one chain holds from end to end. The live server does this with DeepSeek for everyone, and keeps what it finds.

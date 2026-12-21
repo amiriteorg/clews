@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { stripTypeScriptTypes } from 'node:module'
 import { extname, join, normalize, sep } from 'node:path'
@@ -15,6 +15,7 @@ import { openModel } from './meaning.ts'
 import { readWith, telling, type Read } from './story.ts'
 import { openTrails, type Trails } from './trail.ts'
 import { answer, chains, index, keyOf, onward, slug, slugs, stops, type Graph, type Path, type Story } from '../web/search.js'
+import { PARTS, pack as mapOf, partOf, sentences } from '../web/map.js'
 
 const ROOT = fileURLToPath(new URL('../web/', import.meta.url))
 const TYPES: Record<string, string> = {
@@ -24,7 +25,8 @@ const TYPES: Record<string, string> = {
 const HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
   // Pages may call any https address and this computer, because a visitor's own model can live at either. Scripts only come from here.
-  'Content-Security-Policy': "default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'",
+  'Content-Security-Policy': "default-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+  'Cross-Origin-Opener-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 }
 
 /** A chain a model has read whole and believed. cases.ts picks them; the page opens with one of them and draws its random cases from them. */
@@ -56,19 +58,21 @@ export function both(a: Kept, b: Kept): Kept {
 
 export function app({ graph: base, cases = [], trails, judge, read, checksPerDay = 5000, checksPerVisitor = 500, visitorHeader, publicUrl, kept = { links: [], facts: {}, torn: [] }, save = () => {} }: Options) {
   let graph = kept.links.length ? withExtra(base, kept, {}) : base, ix = index(graph), names = slugs(ix)
-  let packed: { etag: string; raw: Buffer; br: Buffer } | null = null
+  let packed: { etag: string; raw: Buffer; br?: Buffer; map: Buffer; mapBr: Buffer; parts: string[]; partsBr: Buffer[] } | null = null
   const cards = new Map<string, Buffer>(), dust = new Map<number, Buffer>()
   let day = '', used = 0, perVisitor = new Map<string, number>(), stale: NodeJS.Timeout | null = null
 
   /** What is known of whole chains, by keyOf(). */
   const told = new Map<string, Story>([...cases.map(({ path, ...story }) => [path.join('\n'), story] as const), ...Object.entries(kept.stories ?? {})]), reading = new Map<string, Promise<unknown>>()
 
-  const setGraph = (g: Graph) => { ix = index(g); names = slugs(ix); graph = g; packed = null; cards.clear() }
+  const setGraph = (g: Graph) => { ix = index(g); names = slugs(ix); graph = g; packed = null; pack(); cards.clear() }
   const pack = () => {
     if (packed) return packed
-    const raw = Buffer.from(JSON.stringify(graph))
-    return packed = { raw, etag: `"${createHash('sha1').update(raw).digest('base64url')}"`, br: brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }) }
+    const raw = Buffer.from(JSON.stringify(graph)), etag = createHash('sha1').update(raw).digest('base64url'), map = Buffer.from(JSON.stringify(mapOf(graph, etag.slice(0, 10))))
+    return packed = { raw, etag, map, mapBr: squeeze(map, 9), parts: sentences(graph).map(p => JSON.stringify(p)), partsBr: [] }
   }
+  const squeeze = (b: Buffer, quality: number) => brotliCompressSync(b, { params: { [constants.BROTLI_PARAM_QUALITY]: quality } })
+  pack()
 
   /** The answer an address like /fall-of-rome/blockchain/6 stands for. */
   function lookup(parts: string[]) {
@@ -83,7 +87,7 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     const dare = parts.length === 3 && parts[2] === 'pull', found = lookup(dare ? parts.slice(0, 2) : parts)
     if (dare && found?.path && found.result.kind === 'forward') {
       const [a, b] = [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] as const
-      return send(res, 200, 'text/html; charset=utf-8', await shell(req, `Can you get from ${a} to ${b}?`, '/card.png', [a, b], 'Pull the thread yourself, one cause at a time.'), { 'Cache-Control': 'no-cache' })
+      return send(res, 200, 'text/html; charset=utf-8', await shell(req, `Can you get from ${a} to ${b}?`, '/card.png', [a, b], 'Pull the thread yourself, one cause at a time.', [a]), { 'Cache-Control': 'no-cache' })
     }
     // Where no checked chain exists the page goes looking for one, so its address asks rather than claims.
     const sure = found?.path && found.result.kind !== 'common' && !found.path.leaps.length
@@ -93,16 +97,16 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     // The front page opens with a different good case each time.
     const first = cases[Math.floor(Math.random() * cases.length)]?.path ?? [], about = found?.path && told.get(keyOf(ix, found.path))?.tale
     const card = found ? `/card/${parts.map(encodeURIComponent).join('/')}.png` : '/card.png'
-    send(res, 200, 'text/html; charset=utf-8', await shell(req, found ? found.headline : 'Clews', card, found ? [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] : [first[0] ?? '', first.at(-1) ?? ''], about || undefined), { 'Cache-Control': 'no-cache' })
+    send(res, 200, 'text/html; charset=utf-8', await shell(req, found ? found.headline : 'Clews', card, found ? [ix.nodes[found.from]!.title, ix.nodes[found.to]!.title] : [first[0] ?? '', first.at(-1) ?? ''], about || undefined, found ? (found.path ? stops(ix, found.path).map(s => s.title) : []) : first), { 'Cache-Control': 'no-cache' })
   }
 
-  async function shell(req: IncomingMessage, title: string, card: string, ends: string[] = [], about = 'See every cause in between, each one quoted from Wikipedia.') {
+  async function shell(req: IncomingMessage, title: string, card: string, ends: string[] = [], about = 'See every cause in between, each one quoted from Wikipedia.', path: string[] = []) {
     const host = /^[\w.:[\]-]+$/.test(req.headers.host ?? '') ? req.headers.host : 'localhost'
     const base = publicUrl ?? `http://${host}`
     const text = plain(title), named = (id: string, name = '') => [`<input id="${id}"`, () => `<input id="${id}"${name && ` value="${plain(name)}" style="--n:${Math.max(9, name.length)}"`}`] as const
     const html = await readFile(join(ROOT, 'index.html'), 'utf8'), at = `v/${await release()}/`
     return html.replace(...named('from', ends[0])).replace(...named('to', ends[1])).replace('<form id="ask"', () => `<form id="ask" style="--all:${Math.max(24, (ends[0]?.length ?? 9) + (ends[1]?.length ?? 9) + 10)}"`).replace('href="style.css"', () => `href="${at}style.css"`).replace('src="app.js"', () => `src="${at}app.js"`)
-      .replace('</head>', () => `${['search', 'ball', 'world', 'spread', 'pictures', 'share', 'vendor/three', 'own'].map(m => `<link rel="modulepreload" href="${at}${m}.js">`).join('')}<link rel="preload" as="fetch" href="graph.json" crossorigin><link rel="preload" as="fetch" href="cases.json" crossorigin>\n</head>`)
+      .replace('</head>', () => `${['search', 'map', 'ball', 'world', 'spread', 'pictures', 'share', 'vendor/three', 'own'].map(m => `<link rel="modulepreload" href="${at}${m}.js">`).join('')}${(trails ? ['map.json', ...new Set(path.map(t => `words/${pack().etag.slice(0, 10)}/${partOf(t)}.json`))] : ['graph.json']).map(f => `<link rel="preload" as="fetch" href="${f}" crossorigin>`).join('')}<link rel="preload" as="fetch" href="cases.json" crossorigin>\n</head>`)
       .replace('<meta charset="utf-8">', () => '<meta charset="utf-8">\n<base href="/">')
       .replace(/<title>.*?<\/title>/, () => `<title>${text}${title === 'Clews' ? '' : ' · Clews'}</title>`)
       .replace('<!--share-->', () => share(title, base + card, about))
@@ -268,19 +272,25 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
       if (parts[0] === 'api') return await api(req, res, url).catch(e => { if (!(e instanceof Refusal)) console.error(e); json(res, { error: e instanceof Refusal ? e.message : 'Something went wrong. Try again.' }, e instanceof Refusal ? e.status : 502) })
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'text/plain', 'Not allowed')
       if (parts[0] === 'card' && parts.at(-1)?.endsWith('.png')) return await card(req, res, [...parts.slice(1, -1), parts.at(-1)!.slice(0, -4)])
-      if (url.pathname === '/graph.json') {
-        const { etag, raw, br } = pack()
+      const small = /\bbr\b/.test(String(req.headers['accept-encoding'])), coded = { Vary: 'Accept-Encoding', ...(small && { 'Content-Encoding': 'br' }) }
+      if (url.pathname === '/graph.json' || url.pathname === '/map.json') {
+        const all = pack(), whole = url.pathname === '/graph.json', etag = `"${all.etag}${whole ? '' : '-map'}"`
         if (req.headers['if-none-match'] === etag) return void res.writeHead(304, { ETag: etag }).end()
-        const small = /\bbr\b/.test(String(req.headers['accept-encoding']))
-        return send(res, 200, 'application/json', small ? br : raw, { ETag: etag, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding', ...(small && { 'Content-Encoding': 'br' }) })
+        return send(res, 200, 'application/json', small ? (whole ? all.br ??= squeeze(all.raw, 5) : all.mapBr) : whole ? all.raw : all.map, { ETag: etag, 'Cache-Control': 'no-cache', ...coded })
+      }
+      // What the sentences say, a hundred concepts at a time. A page with an older map gets what there is now, but may not keep it under that name.
+      const [, of, k] = /^\/words\/([\w-]+)\/(\d+)\.json$/.exec(url.pathname) ?? []
+      if (of && Number(k) < PARTS) {
+        const all = pack(), i = Number(k)
+        return send(res, 200, 'application/json', small ? all.partsBr[i] ??= squeeze(Buffer.from(all.parts[i]!), 9) : all.parts[i]!, { 'Cache-Control': all.etag.startsWith(of) ? 'public, max-age=31536000, immutable' : 'no-store', ...coded })
       }
       if (url.pathname === '/field.bin') {
         // Best known first, so a phone can ask for the top of the list.
         if (!trails) return send(res, 404, 'text/plain', 'Not found')
         const size = Math.min(trails.field.length / 3, url.searchParams.has('few') ? 90_000 : Infinity)
         if (!dust.has(size)) dust.set(size, brotliCompressSync(Buffer.from(trails.field.buffer, trails.field.byteOffset, size * 6), { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }))
-        const small = /\bbr\b/.test(String(req.headers['accept-encoding'])), body = small ? dust.get(size)! : Buffer.from(trails.field.buffer, trails.field.byteOffset, size * 6)
-        return send(res, 200, 'application/octet-stream', body, { 'Cache-Control': 'public, max-age=86400', Vary: 'Accept-Encoding', ...(small && { 'Content-Encoding': 'br' }) })
+        const body = small ? dust.get(size)! : Buffer.from(trails.field.buffer, trails.field.byteOffset, size * 6)
+        return send(res, 200, 'application/octet-stream', body, { 'Cache-Control': 'public, max-age=86400', ...coded })
       }
       const part = /^\/read\/(\w+)\.js$/.exec(url.pathname)?.[1]
       if (part) return SHARED.has(part) ? send(res, 200, TYPES['.js']!, await shared(part), lasting) : send(res, 404, 'text/plain', 'Not found')
@@ -317,7 +327,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (kept) trails?.recall(kept.torn)
   const llm = await import('./llm.ts'), judge = trails && llm.KEY ? judgeWith(llm.ask) : undefined, read = judge && readWith(llm.ask)
   const server = app({ graph, cases, trails, judge, read, kept, checksPerDay: Number(process.env.CHECKS_PER_DAY ?? 5000), checksPerVisitor: Number(process.env.CHECKS_PER_VISITOR ?? 500), visitorHeader: process.env.VISITOR_HEADER, publicUrl: process.env.PUBLIC_URL?.replace(/\/$/, ''),
-    save: k => { const there = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Kept : null; writeFileSync(`${file}.new`, JSON.stringify(there ? both(there, k) : k)); renameSync(`${file}.new`, file) } })
+    save: k => {
+      // One copy for each day of the week, in case what is written is ever wrong.
+      const copy = `${file}.${new Date().getUTCDay()}`; if (existsSync(file) && !(existsSync(copy) && Date.now() - statSync(copy).mtimeMs < 864e5)) { copyFileSync(file, copy); utimesSync(copy, new Date(), new Date()) }
+      const there = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Kept : null; writeFileSync(`${file}.new`, JSON.stringify(there ? both(there, k) : k)); renameSync(`${file}.new`, file)
+    } })
     .listen(port, host, () => console.log(`Clews: http://localhost:${port}  ${trails ? `${trails.size.concepts} concepts, ${trails.size.leads} leads` : 'no leads in data/leads, so only the checked graph'}${judge ? ', checking with its own model' : ''}`))
   // Without this a container is given ten seconds to stop, uses them all, and is then killed with the last finds unsaved.
   for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => { server.close(() => process.exit()); server.closeAllConnections() })

@@ -2,5 +2,5 @@ node_modules/
 data/*.db*
 dist/
 data/leads/
-data/kept.json
+data/kept.json*
 data/meaning/

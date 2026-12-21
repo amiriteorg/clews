@@ -1,4 +1,5 @@
 import { along, answer, chains, choices, fit, fold, index, keyOf, onward, slug, slugs, verb, yearText } from './search.js'
+import { fill, partOf, unpack } from './map.js'
 import { BESIDE_IT, createWorld } from './world.js'
 import { createOwn } from './own.js'
 import { spread } from './spread.js'
@@ -11,6 +12,9 @@ const $ = id => document.getElementById(id)
  * 'fixed': the checked graph only. 'leads': also follows leads from all of Wikipedia. 'checks': and checks them with its own model.
  */
 const server = document.querySelector('meta[name=clews-server]')?.content; let follows = server === 'leads' || server === 'checks'
+/** Our own server sends the map of the graph first, and what the sentences say when they are about to be read. */
+const lite = follows
+const pause = () => globalThis.scheduler?.yield?.() ?? later(0) // let a finger or a frame through between two pieces of work
 const later = ms => new Promise(r => setTimeout(r, ms))
 
 /** Build an element. Strings become text nodes, so graph data can never turn into markup. */
@@ -57,7 +61,13 @@ async function start(base, cases) {
     names = bySlug = null; byTitle = new Map(ix.nodes.map((n, i) => [n.title, i]))
     world.setGraph(ix)
   }
-  layers()
+  await pause(); layers(); await pause()
+  const parts = new Map(), unsaid = titles => (lite ? [...new Set(titles.filter(t => byTitle.get(t) < base.nodes.length).map(partOf))].filter(k => parts.get(k) !== true) : [])
+  /** Fetch what is said of these concepts, and of what each led to. If that fails, the chain stands without its quotes, and is asked for again the next time. */
+  const words = titles => Promise.all(unsaid(titles).map(k => {
+    if (!parts.has(k)) parts.set(k, fetch(`words/${base.of}/${k}.json`).then(r => (r.ok ? r.json() : Promise.reject(r.status))).then(said => { fill(base, t => { const i = byTitle.get(t); return i < base.nodes.length ? { node: i, out: ix.out[i] } : undefined }, said); parts.set(k, true) }).catch(() => { parts.delete(k) }))
+    return parts.get(k)
+  }))
   $('n-articles').textContent = base.articles.length.toLocaleString('en')
   $('n-edges').textContent = base.edges.length.toLocaleString('en')
   $('n-nodes').textContent = base.nodes.length.toLocaleString('en')
@@ -67,7 +77,8 @@ async function start(base, cases) {
   /** What a model made of whole chains, by keyOf(): the chosen cases, and what the server has read since. */
   const told = new Map(cases.map(({ path, open, ...story }) => [path.join('\n'), story])), heard = new Map()
   const place = title => ix.nodes[byTitle.get(title)] ?? places.get(title) ?? { title, year: null }
-  function open(from, to, steps = 0) { Object.assign(state, { from, to, steps }); state.banned.clear(); state.not.clear(); scrollTo(0, 0); return run() }
+  function open(from, to, steps = 0) { Object.assign(state, { from, to, steps }); state.banned.clear(); state.not.clear(); scrollTo(0, 0); return opened = run() }
+  let opened = null
   const set = (side, title) => open(...(side === 'from' ? [title, state.to] : [state.from, title]))
 
   // ---- Finding a concept by any of its names: the graph's own at once, the rest of Wikipedia's a moment later ----
@@ -181,7 +192,7 @@ async function start(base, cases) {
 
   let search = null // the search under way, so that a new case can stop it
   async function run(turned = '') {
-    search?.abort(); search = null; leave(); won = null
+    search?.abort(); search = null; leave(); won = null; turnOf = {}
     const { from: A, to: B, banned } = state
     if (!A || !B) return say('led to', 'Pick two things')
     if (A === B) { say('is', 'That is the same thing twice', note('Pick something else for one of them.')); return show([], [place(A)]) }
@@ -193,7 +204,7 @@ async function start(base, cases) {
     // A chain that has been read before is known at once. A new one is shown while it is being read.
     state.auto = !state.steps; const mine = turnOf = {}
     if (strict && state.auto) await Promise.race([hear(), new Promise(r => setTimeout(r, 350))])
-    if (turnOf === mine) settle(find(), turned)
+    if (turnOf === mine) return settle(find(), turned)
   }
 
   let turnOf = null, reading = false // which case is being answered, and whether the server is reading it
@@ -242,13 +253,23 @@ async function start(base, cases) {
     const paths = r.kind === 'none' ? [] : r.kind === 'common' ? [r.toA, r.toB] : [path], leap = path?.leaps.length > 0
     const fair = r.kind === 'forward' && !leap && !path.edges.some(i => ix.edges[i].evidence[0].lead) && (won || playable())
     // Somebody who came to pull isn't shown the answer first.
-    if (state.pull && !won) { state.pull = false; if (fair && begin()) return }
+    const plain = state.pull && !won; if (plain) { state.pull = false; if (fair && begin()) return }
+    const titles = paths.flatMap(p => along(ix, p).map(i => ix.nodes[i].title))
+    if (!found.waited && unsaid(titles).length) {
+      const mine = turnOf = {}, got = words(titles); found.waited = true
+      return Promise.race([got, later(4000)]).then(() => {
+        if (turnOf !== mine) return
+        // A very slow connection: the chain first, and its quotes when they come, if nobody has begun to read.
+        if (unsaid(titles).length) got.then(() => { if (!unsaid(titles).length && state.from === A && state.to === B && state.steps === n && !game && scrollY < 40) settle(found, turned) })
+        return settle(found, turned)
+      })
+    }
     const evidence = paths.flatMap(p => p.edges.map(i => ix.edges[i].evidence[0])), open = evidence.filter(v => v.lead).length
     if (r.kind === 'none') say('has no known thread to', headline, note('Not in either direction, and nothing found led to both.'))
     else if (r.kind === 'common') say('didn’t lead to', headline, note(`But ${ix.nodes[r.root].title} led to both.`))
     else say(open ? 'may have led to' : verb(ix, path), open ? `${A} may have led to ${B}, by ${count(open, 'unchecked link')}` : headline,
       el('p', { className: 'lengths' }, 'in ', ...lengths.map(k => button(String(k), () => { state.steps = k; run(turned) }, { 'aria-pressed': String(k === n), 'aria-label': `${k} steps` })), n === 1 ? ' step' : ' steps', aside.matches ? ' \u2003' : '', el('span', { id: 'verdict' })),
-      won && note(`You got there in ${count(won.pulls, 'pull')}${won.pulls === won.par ? ', the fewest there are.' : `. The shortest is ${won.par}.`}`), turned && note(turned), leap && note('No strict chain exists. The dashed step goes on through something general or already established, which the step before affected but didn’t bring about.'))
+      won && note(`You got there in ${count(won.pulls, 'pull')}${won.pulls === won.par ? ', the fewest there are.' : `. The shortest is ${won.par}.`}`), plain && note('There is nothing to choose between on this one, so here is the answer.'), turned && note(turned), leap && note('No strict chain exists. The dashed step goes on through something general or already established, which the step before affected but didn’t bring about.'))
     // On a phone the verdict stands beside the verb, so that nothing moves when it arrives.
     if (!aside.matches && $('verdict')) $('verb').append($('verdict'))
     if (open) $('answer').append(note(`${open === evidence.length ? 'Nobody has checked these links' : `The ${open === 1 ? 'dotted link hasn’t' : 'dotted links haven’t'} been checked`}. About half of such leads hold up, so read each quote, or have a model check them.`))
@@ -267,7 +288,7 @@ async function start(base, cases) {
     if (a !== undefined && ix.out[a].length) $('more').append(button(`What did ${short(ix.nodes[a].title)} lead to?`, () => beyond(a, true) || pin(a)))
     if (b !== undefined && ix.in[b].length) $('more').append(button(`What led to ${short(ix.nodes[b].title)}?`, () => beyond(b, false) || pin(b)))
   }
-  const short = t => (t.length > 26 ? `${t.slice(0, 24)}…` : t)
+  const short = t => (t.length > 30 ? `${t.slice(0, 27).replace(/[\s,(]+\S*$/, '')}…` : t)
 
   // ---- Pulling the thread yourself: from the first thing, choose what it led to, again and again, until it reaches the last ----
   let game = null, won = null
@@ -284,7 +305,7 @@ async function start(base, cases) {
     say('', `Pull a thread from ${state.from} to ${state.to}`); turnOf = {}; game = { start, goal, edges: [], par: best, pulls: 0, left: best, says: '' }
     $('case').hidden = true; $('pull').hidden = false; document.body.classList.add('pulling'); scrollTo(0, 0); pin(null)
     $('p-goal').firstChild.replaceChildren('Get to ', el('b', {}, state.to)); state.steps = 0; setAddress(`${state.from} to ${state.to}`)
-    turn(); return true
+    words([state.from, state.to]); turn(); return true
   }
   function leave() { if (!game) return; game = null; $('case').hidden = false; $('pull').hidden = true; document.body.classList.remove('pulling') }
   const DID = { caused: 'caused', enabled: 'made possible', contributed: 'contributed to', weakened: 'weakened' }
@@ -294,7 +315,8 @@ async function start(base, cases) {
     const e = edges.length ? ix.edges[edges.at(-1)] : null, v = e?.evidence[0]
     $('p-ask').textContent = `${here.title} led to…`; $('p-ask').style.setProperty('--n', here.title.length)
     $('p-says').className = cold ? 'cold' : ''
-    $('p-says').replaceChildren(...(!e ? ['Choose what it brought about. Some of these go nowhere.'] : [el('b', {}, cold ? 'The thread went cold. ' : game.back ? 'Back in reach. ' : left < game.left ? 'Closer. ' : 'No closer. '), `${ix.nodes[e.from].title} ${DID[v.relation] ?? 'led to'} it: ${v.how.replace(/[.\s]+$/, '')}.`]))
+    const mood = cold ? 'The thread went cold. ' : game.back ? 'Back in reach. ' : left < game.left ? 'Closer. ' : 'No closer. ', tell = () => $('p-says').replaceChildren(...(!e ? ['Choose what it brought about. Some of these go nowhere.'] : [el('b', {}, mood), `${ix.nodes[e.from].title} ${DID[v.relation] ?? 'led to'} it${v.how && `: ${v.how.replace(/[.\s]+$/, '')}`}.`]))
+    tell(); const now = game.turn = {}; words([here.title, ...(e ? [ix.nodes[e.from].title] : [])]).then(() => { if (e && game?.turn === now && !$('p-says').textContent.includes(v.how)) { tell(); measure() } })
     $('p-list').replaceChildren(...offers.map(c => { const n = ix.nodes[c.node], warm = e => e.pointerType !== 'touch' && world.tug(c.node), cool = () => world.tug(-1); return button(el('span', {}, n.title), () => pull(c), { className: c.node === goal ? 'end' : '', onpointerenter: warm, onpointerleave: cool, onfocus: warm, onblur: cool }) }))
     ;[...$('p-list').children].forEach((b, k) => b.append(el('small', {}, since(ix.nodes[offers[k].node], here))))
     if (!offers.length) $('p-list').replaceChildren(note('Nothing here is known to have come of it.'))
@@ -494,6 +516,7 @@ async function start(base, cases) {
       const after = spread(ix, node), before = spread(ix, node, true), [led, came] = [after, before].map(t => t.step.filter(d => d > 0).length), many = n => n.toLocaleString('en')
       describe(ix.nodes[node], when(ix.nodes[node]), 0, 0, true, el('p', {}, el('b', {}, led ? `Led to ${many(led)}` : 'Led to nothing yet'), came ? ` and came from ${many(came)}` : ', and came from nothing here'), degree[node] > 3 && button('Follow its best thread', () => beyond(node, ix.out[node].length >= ix.in[node].length) || beyond(node, ix.out[node].length < ix.in[node].length), { className: 'best' }))
       world.select(node, after, before)
+      if (document.activeElement?.matches(':focus-visible')) $('tip').querySelector('button')?.focus({ preventScroll: true }) // whoever got here by keyboard goes on from the card
     } else world.select(-1)
     if ((was === null) !== (node === null)) soon()
   }
@@ -504,6 +527,8 @@ async function start(base, cases) {
     tip.replaceChildren(el('b', {}, n.title), el('span', {}, facts), n.about ? el('span', {}, n.about) : '', ...rest.filter(Boolean),
       open ? el('div', {}, button('From here', () => set('from', n.title)), button('To here', () => set('to', n.title)), button('Close', () => pin(null))) : '')
     size = [tip.offsetWidth, tip.offsetHeight]; beside(x, y)
+    // What it was comes a moment later, for something nobody has asked about before.
+    const name = tip.firstChild; if (!n.about && unsaid([n.title]).length) setTimeout(() => { if (tip.firstChild === name) words([n.title]).then(() => { if (tip.firstChild !== name || !n.about) return; name.nextSibling.after(el('span', {}, n.about)); size = [tip.offsetWidth, tip.offsetHeight]; beside(...spot) }) }, open ? 0 : 150)
   }
   let size = [0, 0]
   /** Keep the card beside its point while the camera moves. */
@@ -546,7 +571,7 @@ async function start(base, cases) {
       const reject = () => { if (v.lead) { state.not.add(leadIds.get(pair(ix.nodes[e.from].title, next))); loose.links = loose.links.filter(l => pair(l.cause, l.effect) !== pair(ix.nodes[e.from].title, next)); layers() } else state.banned.add(i); state.steps = 0; scrollTo(0, 0); run() }
       return step(e.from,
         el('p', { className: 'how' }, el('b', {}, v.lead ? { caused: 'May have caused', enabled: 'May have made possible', contributed: 'May have contributed to', weakened: 'May have weakened' }[v.relation] : VERB[v.relation] ?? 'Led to', path.leaps.includes(k) ? ' (a leap)' : ''), ` ${next}${how ? `: ${how}` : ''}`),
-        el('blockquote', {}, /^["“]/.test(v.quote) ? v.quote : `“${v.quote}”`),
+        v.quote ? el('blockquote', {}, /^["“]/.test(v.quote) ? v.quote : `“${v.quote}”`) : note('The quote didn’t load. It is in the article below.'),
         el('div', { className: 'source' },
           el('span', {}, 'From ', el('a', { href: rev ? `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(article)}&oldid=${rev}` : wiki(article) }, article), e.evidence.length > 1 ? ` and ${count(e.evidence.length - 1, 'other article')}` : '', v.lead ? ', not checked' : v.mine ? (own?.connected() ? ', checked by your model' : ', checked just now') : ''),
           button('I don’t buy it, find another way', reject)))
@@ -558,7 +583,7 @@ async function start(base, cases) {
     const ids = along(ix, path), a = ids[0], b = ids.at(-1), [first, final] = [all[0], all.at(-1)], years = first.year !== null ? Math.max(...all.map(n => n.year ?? first.year)) - first.year : 0 // a chain can end in something older than its last event
     const on = (label, near, pick) => near.length > 2 && button(label, () => pick() || surprise())
     const facts = [count(path.edges.length, 'step'), years > 0 && count(years, 'year'), story && VERDICTS[story.whole].toLowerCase()].filter(Boolean).join(', ')
-    const tale = story?.tale || `${all.map(n => n.title).join(', then ')}.`, says = facts.charAt(0).toUpperCase() + facts.slice(1); summary = { headline: `${first.title} ${verb(ix, path)} ${final.title}`, tale, facts: won ? `${says}. Pulled by hand` : says, ...(won && server && { dare: `I pulled the thread from ${first.title} to ${final.title} in ${count(won.pulls, 'pull')}${won.pulls === won.par ? ', the fewest there are' : `. It can be done in ${won.par}`}. Can you?`, link: `${location.origin}/${slug(first.title)}/${slug(final.title)}/pull` }), name: `${slug(first.title)}-${slug(final.title)}` }
+    const tale = (story?.tale || `${all.map(n => n.title).join(', then ')}.`).replaceAll('\'', '’'), says = facts.charAt(0).toUpperCase() + facts.slice(1); summary = { headline: `${first.title} ${verb(ix, path)} ${final.title}`, tale, facts: won ? `${says}. Pulled by hand` : says, ...(won && server && { dare: `I pulled the thread from ${first.title} to ${final.title} in ${count(won.pulls, 'pull')}${won.pulls === won.par ? ', the fewest there are' : `. It can be done in ${won.par}`}. Can you?`, link: `${location.origin}/${slug(first.title)}/${slug(final.title)}/pull` }), name: `${slug(first.title)}-${slug(final.title)}` }
     $('finale').hidden = false
     $('finale').replaceChildren(el('div', { className: 'sum' },
       el('p', { className: 'ends' }, won ? `You got from ${first.title} to ${final.title} in ${count(won.pulls, 'pull')}` : summary.headline),
@@ -622,16 +647,17 @@ async function start(base, cases) {
     // The server has written one of the good cases into the page already.
     const [a, b] = ['from', 'to'].map(id => $(id).getAttribute('value') ?? '')
     if (!open1(c => c.path[0] === a && c.path.at(-1) === b) && !open1(c => c.open)) surprise()
+    await opened
     if (asked && !picked) $('answer').append(note('Clews doesn’t know one of the names in that address, so here is another case.'))
   }
   if (picked) pin(byTitle.get(named(picked)))
 }
 
 const chosen = fetch('cases.json').then(r => (r.ok ? r.json() : [])).catch(() => [])
-const graph = () => fetch('graph.json').then(r => (r.ok ? r.json() : Promise.reject(r.status)))
+const graph = () => fetch(lite ? 'map.json' : 'graph.json').then(r => (r.ok ? r.json() : Promise.reject(r.status)))
 const load = await graph().catch(() => later(1200).then(graph)).catch(e => {
   $('status').textContent = `The graph didn't load (${e}). Reload the page to try again.`
 })
-if (load) await start(load, await chosen)
+if (load) await start(lite ? { ...unpack(load), of: load.of } : load, await chosen)
 $('dotted').hidden = !follows; $('private').hidden = server !== 'checks'
 if (server) navigator.serviceWorker?.register('/sw.js').catch(() => {})

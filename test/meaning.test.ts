@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { byMeaning, openModel } from '../src/meaning.ts'
@@ -12,7 +12,9 @@ function model() {
   size.writeBigUInt64LE(BigInt(head.length))
   writeFileSync(join(dir, 'model.safetensors'), Buffer.concat([size, head, Buffer.from(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]).buffer)]))
   writeFileSync(join(dir, 'tokenizer.json'), JSON.stringify({ model: { vocab } }))
-  return openModel(dir)!
+  const made = openModel(dir)!
+  rmSync(dir, { recursive: true, force: true })
+  return made
 }
 
 test('a text is the average of its word pieces, and unknown words count for nothing', () => {

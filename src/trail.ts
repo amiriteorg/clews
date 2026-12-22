@@ -21,6 +21,8 @@ export interface Trails {
   find(text: string, most?: number): Place[]
   /** Up to `most` different chains, likeliest first. `not` holds links already found false, `ok` those found true, `facts` what concepts turned out to be. */
   trails(from: string, to: string, not?: Set<number>, ok?: Set<number>, facts?: Fact[], most?: number): Trail[]
+  /** The likeliest links into one concept, or out of it, that the checked graph doesn't have. Those that were found false are left out. */
+  beside(title: string, back: boolean, not?: Set<number>, most?: number): Trail
   /** The concept with this name or another name for it. */
   named(text: string): Place | undefined
   /** What is known about one title. */
@@ -41,6 +43,8 @@ const slack = (year: number) => (year > 1900 ? 1 : year > 1500 ? 10 : year > 500
 const KNOWN = 60_000
 /** Below this, a lead Jev has rated counts as found false. */
 const DOUBT = .2
+/** Whoever asks about one thing alone is only offered what probably holds. */
+const LIKELY = .4
 
 export function openTrails(dir: string, graph: Graph, model?: Model): Trails | undefined {
   if (!existsSync(join(dir, 'nodes.json'))) return undefined
@@ -166,6 +170,20 @@ export function openTrails(dir: string, graph: Graph, model?: Model): Trails | u
     link: id => (Number.isInteger(id) && id >= 0 && id < leads ? read(id, verdict[id] === 1) : undefined),
     settle(id, holds, how) { if (id < leads) { verdict[id] = holds ? 1 : 2; if (holds) hows.set(id, how) } },
     learn({ title, kind, year, end }) { const i = exact.get(title); if (i !== undefined) { raw[i]![1] = kind as Kind; raw[i]![2] = year; raw[i]![3] = end } },
+    beside(title, isBack, not = new Set(), most = 8) {
+      const i = known(title), best = new Map<number, { e: number; cost: number }>(); if (i < 0) return { stops: [], links: [] }
+      const [edge, list, other] = isBack ? [back, into, from] : [start, out, dest], have = new Set<number>()
+      for (let k = edge[i]!; k < edge[i + 1]!; k++) if (list[k]! >= leads) have.add(other[list[k]!]!)
+      for (let k = edge[i]!; k < edge[i + 1]!; k++) {
+        const e = list[k]!, j = other[e]!, [a, b] = isBack ? [raw[j]!, raw[i]!] : [raw[i]!, raw[j]!]
+        if (e >= leads || j === i || have.has(j) || not.has(e) || verdict[e] === 2 || (second && p[e]! < LIKELY) || (raw[j]![1] as string) === 'place' || (a[2] !== null && (!fits(a[2], { year: b[2], end: b[3] }) || (isBack && b[2] !== null && a[2] > b[2] + slack(b[2]))))) continue
+        // A general thing explains less than something that happened, and is where a thread ends.
+        const cost = -Math.log(p[e]!) + .9 / Math.log10(20 + raw[j]![5]) + (raw[j]![1] === 'phenomenon' ? .25 : 0), had = best.get(j)
+        if (!had || cost < had.cost) best.set(j, { e, cost })
+      }
+      const found = [...best].sort((x, y) => x[1].cost - y[1].cost).slice(0, most)
+      return { stops: [i, ...found.map(f => f[0])].map(place), links: found.map(([, { e }]) => read(e, verdict[e] === 1)) }
+    },
     trails(x, y, not = new Set(), ok = new Set(), facts = [], most = 3) {
       const a = known(x), b = known(y); if (a < 0 || b < 0 || a === b) return []
       const told = new Map(facts.flatMap(f => { const i = exact.get(f.title); return i === undefined ? [] : [[i, f] as const] }))

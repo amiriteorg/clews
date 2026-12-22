@@ -11,7 +11,7 @@ import { BufferAttribute, BufferGeometry, Color, DataTexture, GLSL3, InstancedBu
 /** When the text goes beside the scene and not below it: wide windows, and phones held sideways. */
 export const BESIDE_IT = '(min-width: 900px), (min-width: 640px) and (max-height: 520px)'
 const NEAR = .05, FOV = 1.55, STEPS = 44, BENDS = 14 // near plane, focal length, points along a link of the case and along any other
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+const calmer = matchMedia('(prefers-reduced-motion: reduce)'), still = () => calmer.matches
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t
 const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t) }
 const noise = (i, salt) => (Math.imul(i + salt, 2654435761) >>> 0) / 2 ** 32
@@ -69,10 +69,10 @@ void main() { vec3 v = seen(p), n = seen(p + along * .01); v.z = max(v.z, ${NEAR
   vec2 dir = normalize((e.xy / e.w - c.xy / c.w) * view + 1e-6);
   w = clamp(thick * size(v.z), (1.6 * step(.004, thick) + .7) * view.y / 900. * step(.004, thick) + .7 * step(thick, .004), 15. * view.y / 1600. + 6.) * (leap > 1.5 ? .55 : 1.) * (1. + glow * 5.);
   c.xy += vec2(-dir.y, dir.x) * side * (w + 1.) / view * 2. * c.w; gl_Position = c; s = side * (w + 1.); at = tk; dash = leap; float far = max(0., v.z - focus) / (focus * .5 + 2.6); a = smoothstep(.1, .5, v.z) * mix(1., exp(-far * far), .55); }`,
-  FRAGMENT + `in float s, w, dash, a; in vec2 at; uniform vec3 hue, hot; uniform vec2 drawn; uniform float torn, beat, pulse, glow;
+  FRAGMENT + `in float s, w, dash, a; in vec2 at; uniform vec3 hue, hot; uniform vec2 drawn; uniform float torn, beat, pulse, glow, way;
 void main() { float u = at.x + at.y; if (u > drawn.x) discard; if (dash > 1.5 ? fract(at.x * 30.) > .5 : dash > .5 && fract(at.x * 14.) > .52) discard;
   if (torn > 0. && abs(at.x - .5) < torn * .5) discard;
-  float lag = mod(beat - u, 2.), lit = pulse * max(exp(-lag * 5.), exp((lag - 2.) * 30.)) * (u > drawn.y ? .4 : 1.); // a pulse runs from cause to effect
+  float lag = mod(beat - u * way, 2.), lit = pulse * max(exp(-lag * 5.), exp((lag - 2.) * 30.)) * (u > drawn.y ? .4 : 1.); // a pulse runs from cause to effect, which is towards the start of a thread that was followed back
   float edge = abs(s) / (w + 1.), shape = glow > 0. ? exp(-edge * edge * 5.) * (1. - edge) * (.6 + lit) : clamp(w + .5 - abs(s), 0., 1.);
   o = vec4(mix(hue, hot, glow > 0. ? lit * .3 : lit), alpha * a * shape * (u > drawn.y ? .32 * clearing() : 1.)); }`],
   // A picture of a stop, woven of threads that come out of the ball: each runs across the picture and is as thick as the picture is dark there.
@@ -126,7 +126,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
   const all = Object.fromEntries(Object.entries({ view: [1, 1], focus: 9, grown: 0, ink: [0, 0, 0], thread: [1, 0, 0], beat: 0, wave: 0, gone: 0, hot: [1, 1, 1], full: 1, night: 0, hub: 13, sun: [0, 1, 0], hole: [0, 0, 1, 1], held: 0 }).map(([k, value]) => [k, { value }]))
   const material = (name, own = {}) => { const [vertexShader, fragmentShader] = SHADERS[name]; return new RawShaderMaterial({ glslVersion: GLSL3, vertexShader, fragmentShader, uniforms: { ...all, alpha: { value: 1 }, ...Object.fromEntries(Object.entries(own).map(([k, value]) => [k, { value }])) }, transparent: true, depthTest: false, depthWrite: false, side: 2 }) }
   const inks = { dots: material('dots'), dust: material('dust', { born: 0, count: 1 }), links: material('links', { flow: 1, only: 0 }), lit: material('links', { flow: 1, only: 1 }) }
-  const band = () => material('thread', { hue: [1, 0, 0], drawn: [0, 99], torn: 0, pulse: 0, glow: 0, thick: .021 })
+  const band = () => material('thread', { hue: [1, 0, 0], drawn: [0, 99], torn: 0, pulse: 0, glow: 0, way: 1, thick: .021 })
   const loom = () => material('weave', { mid: [0, 0, 1], rx: [1, 0, 0], ry: [0, 1, 0], rz: [0, 0, 1], woven: 0, rows: 90, turned: 0, pic: null })
   function add(thing, order) { thing.frustumCulled = false; thing.renderOrder = order; thing.matrixAutoUpdate = false; scene.add(thing); return thing }
   const drop = thing => { if (!thing) return; scene.remove(thing); thing.geometry.dispose(); if (!Object.values(inks).includes(thing.material)) thing.material.dispose() }
@@ -137,7 +137,19 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
   function compile() {
     const g = new BufferGeometry().setAttribute('p', new BufferAttribute(new Float32Array(9), 3)), trial = new Scene()
     for (const m of [...Object.values(inks), band(), loom()]) trial.add(new Mesh(g, m))
-    gl.compileAsync(trial, lens).then(() => { compiled = true; wake() })
+    gl.compileAsync(trial, lens).then(async () => {
+      // The first time each is drawn, the card is handed all it needs, which holds a slow phone up for a third of a second. So one at a time.
+      const pause = () => globalThis.scheduler?.yield?.() ?? new Promise(r => setTimeout(r))
+      for (const one of trial.children) { one.frustumCulled = false; const alone = new Scene(); alone.children.push(one); await pause(); gl.render(alone, lens) }
+      g.dispose(); compiled = true; warm()
+    })
+  }
+
+  /** The same for the graph itself, once there is one. */
+  async function warm() {
+    if (!compiled || !web) return wake()
+    for (const one of [dots, web]) { const others = scene.children.filter(c => c !== one && c.visible); for (const c of others) c.visible = false; one.geometry.setDrawRange(0, 0); gl.render(scene, lens); one.geometry.setDrawRange(0, Infinity); for (const c of others) c.visible = true; await (globalThis.scheduler?.yield?.() ?? new Promise(r => setTimeout(r))) }
+    wake()
   }
 
   let ix, home = new Float32Array(), at = new Float32Array(), dated = [], links = [], known = [], threads = [], marks = [], probes = []
@@ -153,7 +165,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
   const spot = i => [at[i * 3], at[i * 3 + 1], at[i * 3 + 2]], root = i => [home[i * 3], home[i * 3 + 1], home[i * 3 + 2]]
   function hang(i, p) { p.forEach((v, d) => { home[i * 3 + d] = v }); wind(p).forEach((v, d) => { at[i * 3 + d] = v }) }
   /** While somebody pulls the thread themselves: what they can choose from, where it should end, and how cold it has gone. */
-  let game = null, whole = 0
+  let game = null, kept = null, whole = 0
   let byTitle = new Map()
   const strays = new Map()
   /** Where something is, in the graph or not. Outside it, the date says how far out and the name says which way. */
@@ -167,7 +179,10 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     }
     return strays.get(title)
   }
-  function timeOf(year) {
+  const times = new Map()
+  /** Asked for the same few years on every frame. */
+  const timeOf = year => { let t = times.get(year); if (t === undefined) times.set(year, t = search(year)); return t }
+  function search(year) {
     let lo = 0, hi = floorAt.length - 1
     while (lo < hi) { const mid = (lo + hi) >> 1; floorAt[mid].year < year ? lo = mid + 1 : hi = mid }
     return floorAt[lo]?.x ?? 0
@@ -365,7 +380,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     const red = game ? thread.map((v, d) => mix(v, colour.soft[d] / 255, game.chill)) : thread
     threads.forEach((t, i) => {
       const n = t.nodes.length - 1, mine = ride.t === i
-      t.string.set({ alpha: (mine ? 1 : mix(1, .3, near)) * dim, hue: red, pulse: (game ? 1 - game.chill : 1) * pulse * (mine ? 1 : 1 - near), drawn: [drawn ? drawnTo * n + .0001 : -1, mine ? mix(n + 1, ride.s.x, smooth(ride.near.x * 2)) : n + 1], thick: mix(mix(.034, .021, near), .06, smooth(ended)) }, mix(dark ? .4 : .18, dark ? .85 : .4, smooth(ended)))
+      t.string.set({ way: game?.back ? -1 : 1, alpha: (mine ? 1 : mix(1, .3, near)) * dim, hue: red, pulse: (game ? 1 - game.chill : 1) * pulse * (mine ? 1 : 1 - near), drawn: [drawn ? drawnTo * n + .0001 : -1, mine ? mix(n + 1, ride.s.x, smooth(ride.near.x * 2)) : n + 1], thick: mix(mix(.034, .021, near), .06, smooth(ended)) }, mix(dark ? .4 : .18, dark ? .85 : .4, smooth(ended)))
     })
     // What can be pulled: thin strands from where the thread has got to, the one under the finger red.
     for (const [k, o] of (game?.offers ?? []).entries()) {
@@ -407,9 +422,9 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
       const shows = room && chosen < 0 ? covered < .3 && !(threads.length && near < .4) : room, a = mix(was, shows ? 1 : 0, calm ? 1 : 1 - Math.exp(-dt * 5)); rings.set(year, a)
       if (room) placed.push(p)
       if (Math.abs(a - (shows ? 1 : 0)) > .02) fading = true
-      if (a < .02) continue
+      if (a * shown < .02) continue
       pen.globalAlpha = a * shown * .22; pen.strokeStyle = css(colour.ink); pen.lineWidth = 1; pen.beginPath(); let down = false
-      for (let k = 0; k <= 120; k++) { const q = on(r, k / 60 * Math.PI); if (q) down ? pen.lineTo(q[0], q[1]) : pen.moveTo(q[0], q[1]); down = !!q }
+      const bends = W < 640 ? 64 : 120; for (let k = 0; k <= bends; k++) { const q = on(r, k / bends * 2 * Math.PI); if (q) down ? pen.lineTo(q[0], q[1]) : pen.moveTo(q[0], q[1]); down = !!q }
       pen.stroke()
       if (!p) continue
       const text = yearText(year); pen.globalAlpha = a * shown; pen.font = `500 13px ${font}`
@@ -462,9 +477,9 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     threads.forEach((t, w) => t.nodes.forEach((i, k) => { const g = smooth((reach * (t.nodes.length - 1) - k) / .16 + 1); if (born > .72 && veil < .9) stops.push({ title: ix.nodes[i].title, n: k + 1, year: ix.nodes[i].year, at: t.at[k], end: k === t.nodes.length - 1, g, now: chosen < 0 && (!going || (w === ride.t && Math.abs(k - ride.s.x) < .75)) }) }))
     if (game) {
       const [goal, start] = [ix.nodes[game.goal], ix.nodes[game.start]]
-      for (const s of stops) { s.end = false; s.now = s.n === stops.length; s.past = !s.now } // the last one leads on, and those before it step back to dots on the thread
-      if (!threads.length) stops.push({ title: start.title, n: 1, year: start.year, at: spot(game.start), g: 1, now: true })
-      stops.push({ title: goal.title, year: goal.year, at: spot(game.goal), end: true, g: 1, now: true })
+      for (const s of stops) { const asked = game.goal < 0 && s.n === 1; s.now = s.n === stops.length || asked; s.end = asked; s.past = !s.now; if (game.back) s.n = undefined } // the last one leads on, and those before it step back to dots on the thread
+      if (!threads.length) stops.push({ title: start.title, n: game.goal < 0 ? undefined : 1, end: game.goal < 0, year: start.year, at: spot(game.start), g: 1, now: true })
+      if (goal) stops.push({ title: goal.title, year: goal.year, at: spot(game.goal), end: true, g: 1, now: true })
       for (const o of game.offers) if (o.i !== game.goal) stops.push({ title: ix.nodes[o.i].title, year: ix.nodes[o.i].year, at: spot(o.i), g: o.g ?? 0, offer: true, tugged: o.i === game.tug })
     } else if (!threads.length) for (const p of new Map([...probes.flatMap(p => (p.state === 'torn' ? [] : p.ends)), ...marks].map(p => [p.title, p])).values()) stops.push({ title: p.title, at: locate(p), end: marks.length > 1 && p.title === marks[1].title, g: 1, now: marks.some(m => m.title === p.title) })
     // Each stop has its number, so that which way the thread runs is never in doubt.
@@ -696,18 +711,21 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
   }
   return {
     setGraph(next) {
+      const held = game && { chill: game.chill, still: [...new Set([...game.still, ...game.offers.map(o => o.i)])].map(i => [ix.nodes[i].title, spot(i)]), had: threads[0]?.nodes.length ?? 1 }
       if (ix) clearThreads()
       const n = next.nodes.length
-      if (!ix) { const l = layout(next); home = l.at; floorAt = l.dated.map(i => ({ x: l.time[i], year: next.nodes[i].year })) }
+      if (!ix) { const l = layout(next); home = l.at; floorAt = l.dated.map(i => ({ x: l.time[i], year: next.nodes[i].year })); times.clear() }
       else { const places = next.nodes.map(v => { const i = byTitle.get(v.title); return i === undefined ? unwind(locate(v)) : root(i) }); home = new Float32Array(places.flat()) }
       at = new Float32Array(n * 3); for (let i = 0; i < n; i++) hang(i, root(i))
       ix = next; byTitle = new Map(ix.nodes.map((v, i) => [v.title, i])); marks = []; hover = shownPoint = chosen = -1
       links = ix.nodes.map((_, i) => ix.out[i].length + ix.in[i].length); known = links.map((_, i) => i).sort((a, b) => links[b] - links[a]).slice(0, 700)
       build(); wake()
+      // Somebody is following a thread, and more was found: what hangs on the screen stays where it is.
+      kept = held && { ...held, offers: [], still: held.still.flatMap(([t, p]) => { const i = byTitle.get(t); if (i === undefined) return []; moved.set(i, root(i)); hang(i, unwind(p)); return [i] }) }; if (kept) tie()
     },
     /** Hang up a case. With no thread, only mark its two ends. @param {{ nodes: number[], leaps: number[] }[]} next @param {{ title: string, year: number|null }[]} [ends] */
     show(next, ends = []) {
-      clearThreads(); apart(next.map(t => t.nodes)); chosen = -1
+      kept = null; clearThreads(); apart(next.map(t => t.nodes)); chosen = -1
       threads = next.map(t => {
         const at = t.nodes.map(spot), points = curve(at, t.leaps, t.leads); let was = null
         const sides = at.map((p, k) => { const s = fromSide(p, at[k + 1] ? plus(at[k + 1], p, -1) : plus(p, at[k - 1] ?? [1, 0, 0], -1), .3 + .12 * Math.cos(k * 1.7), was); was = s.f; return s.q })
@@ -719,16 +737,17 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     /**
      * Let somebody pull the thread themselves: `path` is what they have so far, `offers` what they can go on to, `goal` where it should end.
      * What hangs there already stays where it is, and only the new piece is drawn. `cold` when the end is out of reach.
+     * With `back` the thread is followed the other way, from an effect to its causes. `goal` is -1 when there is none.
      */
-    pull({ path, offers, goal, cold }) {
-      const before = game, had = threads[0]?.nodes.length ?? 1
+    pull({ path, offers, goal, cold, back = false }) {
+      const before = game ?? kept, had = game ? threads[0]?.nodes.length ?? 1 : kept?.had ?? 1, ends = goal < 0 ? [] : [goal]; kept = null
       if (!before) { clearThreads(); chosen = -1; trip = null; marks = []; Object.assign(ride, { t: 0, s: { x: 0, v: 0 }, near: { x: 0, v: 0 } }) }
       else { for (const o of before.offers) ghosts.push({ a: 1, string: o.string, reach: 9 }); for (const t of threads) ghosts.push({ a: 1, string: t.string, reach: t.nodes.length - 1 }) }
-      apart([[...path, ...offers, goal]], new Set(before ? [...before.still, ...before.offers.map(o => o.i)] : []))
+      apart([[...path, ...offers, ...ends]], new Set(before ? [...before.still, ...before.offers.map(o => o.i)] : []))
       const n = path.length - 1, last = path.at(-1), points = n > 0 ? curve(path.map(spot)) : []
       threads = n > 0 ? [{ nodes: path, leaps: [], leads: [], at: path.map(spot), points, sides: [], lean: [], far: [], corner: [], string: string(points, true) }] : []
       whole = n > 0 && path.length > had ? (n - 1) / n : 1; drawn = 0; settle()
-      game = { goal, start: path[0], cold, chill: before?.chill ?? 0, tug: -1, since: performance.now(), was: before ? [...ahead] : null, still: [...path, goal], spots: [last, ...offers, goal].map(spot), offers: offers.map(i => ({ i, warm: 0, g: 0, string: string(curve([spot(last), spot(i)])) })) }
+      game = { goal, back, start: path[0], cold, chill: before?.chill ?? 0, tug: -1, since: performance.now(), was: before ? [...ahead] : null, still: [...path, ...ends], spots: [...(back || !ends.length ? path.slice(-2) : [last]), ...offers, ...ends].map(spot), offers: offers.map(i => ({ i, warm: 0, g: 0, string: string(curve([spot(last), spot(i)])) })) }
       best = null; hover = shownPoint = -1; firm = ready ? 2.4 : 10; wake()
     },
     /** The one under the finger. -1 for none. */

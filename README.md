@@ -79,6 +79,8 @@ Each stop on a case hangs a picture beside it, woven from thread. `web/pictures.
 
 At the end the camera pulls back until the whole thread is in view. `web/share.js` makes that into a picture or a nine-second clip, in the browser. *Pull it yourself* starts the same case as a puzzle: `onward()` in `web/search.js` offers what each cause led to, and says how far it still is to the end. An address that ends in `/pull` opens the puzzle without giving the answer away.
 
+You can also start from one thing alone. *What led to it?* goes back from an effect, one cause at a time, and *What came of it?* goes on from a cause. `beside()` in `web/search.js` offers what fits the chain so far, `furthest()` follows it for you, and `web/hunt.js` runs the page. At each step the server looks for likely sentences the checked graph doesn't have yet (`/api/beside`), and has up to eight of them checked while you choose. `/before/world-war-ii` and `/after/printing-press` open it.
+
 `web/world.js` draws the ball with three.js. `npm run three` packs the parts it needs into `web/vendor/three.js` (about 140 KB compressed). The 317,000 points around the threads are the concepts in the leads. `src/field.ts` places them when the server starts: as far out as their date, and near whatever they are joined to. It runs at the full rate of a 105 Hz screen on a laptop's built-in graphics.
 
 ### The search box

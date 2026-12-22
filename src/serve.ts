@@ -83,6 +83,11 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
   }
 
   async function page(req: IncomingMessage, res: ServerResponse, parts: string[]) {
+    // One thing alone: what led to it, or what came of it.
+    if (parts.length === 2 && (parts[0] === 'before' || parts[0] === 'after')) {
+      const back = parts[0] === 'before', i = names.get(parts[1]!), title = i !== undefined ? ix.nodes[i]!.title : trails?.named(parts[1]!.replaceAll('-', ' '))?.title
+      if (title) return send(res, 200, 'text/html; charset=utf-8', await shell(req, `What ${back ? 'led to' : 'came of'} ${title}?`, '/card.png', [], `Follow the thread ${back ? 'back, one cause at a time' : 'on, one effect at a time'}, each one quoted from Wikipedia.`, [title], `/${parts[0]}/${encodeURIComponent(slug(title))}`, parts[0]), { 'Cache-Control': 'no-cache' })
+    }
     // An address that ends in /pull asks for the chain instead of telling it, and so must its preview.
     const dare = parts.length === 3 && parts[2] === 'pull', found = lookup(dare ? parts.slice(0, 2) : parts)
     if (dare && found?.path && found.result.kind === 'forward') {
@@ -107,12 +112,12 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
   /** The front page and every chosen case whose address answers with a chain, for search engines. */
   const listed = () => ['/', ...new Set(cases.flatMap(({ path }) => { const [a, b] = [path[0] ?? '', path.at(-1) ?? ''].map(t => names.get(slug(t))); return a !== undefined && b !== undefined && ix.nodes[a]!.title === path[0] && ix.nodes[b]!.title === path.at(-1) ? [home(path[0]!, path.at(-1)!)] : [] }))]
 
-  async function shell(req: IncomingMessage, title: string, card: string, ends: string[] = [], about = 'See every cause in between, each one quoted from Wikipedia.', path: string[] = [], own = '') {
+  async function shell(req: IncomingMessage, title: string, card: string, ends: string[] = [], about = 'See every cause in between, each one quoted from Wikipedia.', path: string[] = [], own = '', hunt = '') {
     const base = site(req)
     const text = plain(title), named = (id: string, name = '') => [`<input id="${id}"`, () => `<input id="${id}"${name && ` value="${plain(name)}" style="--n:${Math.max(9, name.length)}"`}`] as const
     const html = await readFile(join(ROOT, 'index.html'), 'utf8'), at = `v/${await release()}/`
-    return html.replace(...named('from', ends[0])).replace(...named('to', ends[1])).replace('<form id="ask"', () => `<form id="ask" style="--all:${Math.max(24, (ends[0]?.length ?? 9) + (ends[1]?.length ?? 9) + 10)}"`).replace('href="style.css"', () => `href="${at}style.css"`).replace('src="app.js"', () => `src="${at}app.js"`)
-      .replace('</head>', () => `${['search', 'map', 'ball', 'world', 'spread', 'pictures', 'share', 'vendor/three', 'own'].map(m => `<link rel="modulepreload" href="${at}${m}.js">`).join('')}${(trails ? ['map.json', ...new Set(path.map(t => `words/${pack().etag.slice(0, 10)}/${partOf(t)}.json`))] : ['graph.json']).map(f => `<link rel="preload" as="fetch" href="${f}" crossorigin>`).join('')}<link rel="preload" as="fetch" href="cases.json" crossorigin>\n</head>`)
+    return html.replace(...named('one', hunt && path[0])).replace(...named('from', ends[0])).replace(...named('to', ends[1])).replace('<body>', () => (hunt ? `<body class="hunting ${hunt}">` : '<body>')).replace('<form id="ask"', () => `<form id="ask" style="--all:${Math.max(24, (ends[0]?.length ?? 9) + (ends[1]?.length ?? 9) + 10)}"`).replace('href="style.css"', () => `href="${at}style.css"`).replace('src="app.js"', () => `src="${at}app.js"`)
+      .replace('</head>', () => `${['search', 'map', 'hunt', 'ball', 'world', 'spread', 'pictures', 'share', 'vendor/three', 'own'].map(m => `<link rel="modulepreload" href="${at}${m}.js">`).join('')}${(trails ? ['map.json', ...new Set(path.map(t => `words/${pack().etag.slice(0, 10)}/${partOf(t)}.json`))] : ['graph.json']).map(f => `<link rel="preload" as="fetch" href="${f}" crossorigin>`).join('')}<link rel="preload" as="fetch" href="cases.json" crossorigin>\n</head>`)
       .replace('<meta charset="utf-8">', () => '<meta charset="utf-8">\n<base href="/">')
       .replace(/<title>.*?<\/title>/, () => `<title>${text}${title === 'Clews' ? '' : ' · Clews'}</title>`)
       .replace('<!--share-->', () => share(title, base + card, about) + (own && `\n<link rel="canonical" href="${plain(base + own)}">`))
@@ -203,6 +208,10 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
     if (url.pathname === '/api/star' && req.method === 'GET') {
       const one = trails.star(Number(url.searchParams.get('k') ?? -1)); if (!one) throw new Refusal(404, 'Nothing there.')
       return json(res, one)
+    }
+    if (url.pathname === '/api/beside' && req.method === 'POST') {
+      const { of, back, not } = await asked(req); if (typeof of !== 'string' || of.length > 200) throw new Refusal(400, 'A name is needed.')
+      return json(res, await inTurn(req, () => trails.beside(of, !!back, numbers(not))))
     }
     if (url.pathname === '/api/trails' && req.method === 'POST') {
       const { from, to, not, ok, facts } = await asked(req)
@@ -295,7 +304,7 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
       if (url.pathname === '/field.bin') {
         // Best known first, so a phone can ask for the top of the list.
         if (!trails) return send(res, 404, 'text/plain', 'Not found')
-        const size = Math.min(trails.field.length / 3, url.searchParams.has('few') ? 90_000 : Infinity)
+        const size = Math.min(trails.field.length / 3, url.searchParams.has('few') ? 50_000 : Infinity)
         if (!dust.has(size)) dust.set(size, brotliCompressSync(Buffer.from(trails.field.buffer, trails.field.byteOffset, size * 6), { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }))
         const body = small ? dust.get(size)! : Buffer.from(trails.field.buffer, trails.field.byteOffset, size * 6)
         return send(res, 200, 'application/octet-stream', body, { 'Cache-Control': 'public, max-age=86400', ...coded })

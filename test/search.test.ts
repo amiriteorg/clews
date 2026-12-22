@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answer, chains, choices, connect, fit, index, onward, slugs, type Graph, type Path } from '../web/search.js'
+import { answer, chains, choices, connect, fit, index, onward, slugs, type Graph, type Path, along, beside, furthest, holds } from '../web/search.js'
 import { spread } from '../web/spread.js'
 import { readFileSync } from 'node:fs'
 import { layout, radius, unwind, wind } from '../web/ball.js'
@@ -162,4 +162,23 @@ test('there is always a way on among the choices, and it is always as short as t
     }
     assert.equal(steps, 0)
   }
+})
+
+test('from one thing alone the thread can be followed either way, by the same rules', () => {
+  const g = make('Old:e:1:1 A:e:2:2 B:e:3:3 C:e:6:6 P:p X:e:9:9 W:e:5:5', 'Old>A A>B B>C P>C B>P X>C A-|W W>C'), at = (t: string) => g.id(t)
+  const names = (root: string, edges: number[], back: boolean) => beside(g.ix, at(root), edges, back).map(c => `${g.ix.nodes[c.node]!.title}${c.more ? '+' : ''}`).sort()
+  assert.deepEqual(names('C', [], true), ['B+', 'P', 'W']) // X came later; what weakened W can't act through it; P has a cause but C can't be reached through it
+  assert.deepEqual(names('C', [2], true), ['A+']); assert.deepEqual(names('C', [0, 1, 2], true), [])
+  const late = make('Net:d:1969 Web:d:1989 Arpa:d:1966', 'Web>Net Arpa>Net'); assert.deepEqual(beside(late.ix, late.id('Net'), [], true).map(c => late.ix.nodes[c.node]!.title), ['Arpa']) // what joined in later isn't what led to it
+  assert.deepEqual(names('A', [], false), ['B+', 'W']); assert.ok(holds(g.ix, [0, 1, 2]) && !holds(g.ix, [6, 7]) && !holds(g.ix, [4, 3]))
+  assert.deepEqual(along(g.ix, { edges: furthest(g.ix, at('C'), [], true), leaps: [], cost: 0 }).map(i => g.ix.nodes[i]!.title), ['Old', 'A', 'B', 'C'])
+})
+
+test('every chain followed from one end is one the search between two things finds too', () => {
+  const ix = index(JSON.parse(readFileSync(new URL('../web/graph.json', import.meta.url), 'utf8'))); let seen = 0
+  for (let i = 0; i < ix.nodes.length; i += 23) for (const back of [true, false]) {
+    const edges = furthest(ix, i, [], back); if (!edges.length) continue
+    const path = along(ix, { edges, leaps: [], cost: 0 }); seen++; assert.equal(path.at(back ? -1 : 0), i); assert.ok(chains(ix, path[0]!, path.at(-1)!)[edges.length])
+  }
+  assert.ok(seen > 200)
 })

@@ -14,7 +14,7 @@ const link: Link = { id: 7, cause: 'Lone', effect: 'Lone too', relation: 'caused
 const settled: unknown[] = []
 const trails: Trails = {
   size: { concepts: 2, leads: 1 }, field: new Int16Array([1, 2, 3, 4, 5, 6]), star: k => (k === 1 ? place('Lone') : undefined), find: () => [place('Lone')], named: t => (/^lone( too)?$/.test(t) ? place(t) : undefined), about: t => (t.startsWith('Lone') ? place(t) : undefined), recall() {}, learn() {},
-  link: id => (id === 7 ? link : undefined), settle: (...a) => { settled.push(a) }, trails: (from, to) => [{ stops: [place(from), place(to)], links: [link] }],
+  beside: (of, back) => ({ stops: [place(of), place('Lone')], links: back ? [link] : [] }), link: id => (id === 7 ? link : undefined), settle: (...a) => { settled.push(a) }, trails: (from, to) => [{ stops: [place(from), place(to)], links: [link] }],
 }
 const judge: Judge = async links => ({ links: links.map(l => ({ id: l.id, holds: true, why: 'ok', how: 'by itself' })), facts: [] }), kept: Kept = { links: [], facts: {}, torn: [] }
 
@@ -143,4 +143,13 @@ test('three.js comes with the page, old links to the views still work, and every
   assert.equal((await fetch(`${base}/see`, { redirect: 'manual' })).headers.get('location'), '/')
   const icon = await fetch(`${base}/favicon.ico`)
   assert.equal(icon.headers.get('content-type'), 'image/x-icon'); assert.deepEqual([...new Uint8Array(await icon.arrayBuffer()).slice(0, 6)], [0, 0, 1, 0, 3, 0])
+})
+
+test('one thing alone has an address of its own, and its links can be asked for', async () => {
+  for (const [p, title] of [['/before/c', 'What led to C?'], ['/after/a-quoted-b', 'What came of A &#34;quoted&#34; &#60;b&#62;?'], ['/before/lone', 'What led to Lone?']]) {
+    const html = await (await fetch(base + p)).text(); assert.ok(html.includes(`<title>${title} · Clews</title>`), p); assert.ok(html.includes(`<body class="hunting ${p!.split('/')[1]}">`)); assert.ok(html.includes(`rel="canonical" href="https://clews.app${p}"`))
+  }
+  assert.equal((await fetch(`${base}/before/nope`)).status, 404)
+  assert.equal((await (await post('beside', { of: 'Lone too', back: true })).json() as any).links[0].id, 7)
+  assert.equal((await post('beside', { of: 3 })).status, 400); assert.equal((await post('beside', { of: 'Lone' }, { 'Sec-Fetch-Site': 'cross-site' })).status, 403)
 })

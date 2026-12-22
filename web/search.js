@@ -9,8 +9,8 @@
  * @typedef {Graph & { out: number[][], in: number[][] }} Index
  * @typedef {{ edges: number[], leaps: number[], cost: number }} Path  cost: how much of a stretch the whole chain is, lower is better; leaps: positions in the chain of links that go on through a concept the chain didn't bring about
  * @typedef {{ carry: number[], whole: number, surprise: number, tale: string }} Story  what a model that read the chain whole made of it. whole: how believable, 1 to 5; carry: how well each stop in the middle carries it on, 0 to 3
- * @typedef {{ maxSteps?: number, banned?: Set<number>, allowLeaps?: boolean, told?: Map<string, Story>, after?: { late: number, carried: boolean, seen: Set<number> }|null, dist?: Map<number, number>, first?: boolean }} Options
- *   told: by keyOf(). after: what a chain that is being gone on with has been through. first: only the shortest
+ * @typedef {{ maxSteps?: number, banned?: Set<number>, allowLeaps?: boolean, told?: Map<string, Story>, after?: { late: number, carried: boolean, seen: Set<number> }|null, dist?: Map<number, number>, first?: boolean, strict?: boolean }} Options
+ *   told: by keyOf(). after: what a chain that is being gone on with has been through. first: only the shortest. strict: a real chain or nothing
  */
 
 /** Older dates are vaguer. @param {number} year */
@@ -182,18 +182,73 @@ export function choices(ix, all, to, most = 6) {
   return [...new Set([...(end ? [end] : []), ...good, ...rest])].slice(0, most).sort((a, b) => (ix.nodes[a.node]?.year ?? 1e9) - (ix.nodes[b.node]?.year ?? 1e9) || a.node - b.node)
 }
 
+/** Could these links, in this order, all be one chain? The same three rules, for a chain somebody is still building. @param {Index} ix @param {number[]} edges */
+export function holds(ix, edges) {
+  let late = -Infinity, carried = false
+  for (const [k, i] of edges.entries()) {
+    const e = /** @type {Edge} */ (ix.edges[i]), a = /** @type {Node} */ (ix.nodes[e.from]), b = /** @type {Node} */ (ix.nodes[e.to])
+    if (k && ((a.kind === 'phenomenon' && carried && b.kind !== 'phenomenon') || (a.kind === 'development' && a.year !== null && late > a.year + slack(late)))) return false
+    late = Math.max(late, a.year ?? -Infinity); carried ||= a.kind !== 'phenomenon'
+    if ((e.weakens && k < edges.length - 1) || !fits(late, b)) return false
+  }
+  return true
+}
+
+/** Was the cause there first? What joined in later changed a thing, but isn't what led to it. @param {Index} ix @param {number} i */
+const before = (ix, i) => { const e = /** @type {Edge} */ (ix.edges[i]), a = ix.nodes[e.from]?.year ?? null, b = ix.nodes[e.to]?.year ?? null; return a === null || b === null || a <= b + slack(b) }
+
+/**
+ * From one thing alone: everything that can come before the first of these links, or after the last, the likeliest to matter first.
+ * @param {Index} ix @param {number} root @param {number[]} edges in order of time @param {boolean} back
+ * @returns {{ edge: number, node: number, more: boolean, cost: number }[]} more: whether the thread is known to go on from there
+ */
+export function beside(ix, root, edges, back) {
+  const list = back ? ix.in : ix.out, end = back ? 'from' : 'to', far = (/** @type {number} */ i) => /** @type {Edge} */ (ix.edges[i])[end], join = (/** @type {number} */ i, /** @type {number[]} */ all) => (back ? [i, ...all] : [...all, i])
+  const seen = new Set([root, ...edges.map(far)]), next = edges.at(back ? 0 : -1), here = next === undefined ? root : far(next)
+  /** @type {Map<number, { edge: number, node: number, more: boolean, cost: number }>} */
+  const best = new Map()
+  for (const i of list[here] ?? []) {
+    const node = far(i), way = join(i, edges); if (seen.has(node) || (back && !before(ix, i)) || !holds(ix, way)) continue
+    const e = /** @type {Edge} */ (ix.edges[i]), beyond = next === undefined ? null : /** @type {Edge} */ (ix.edges[next])
+    const links = (ix.in[node]?.length ?? 0) + (ix.out[node]?.length ?? 0), more = (list[node] ?? []).some(k => !seen.has(far(k)) && far(k) !== node && (!back || before(ix, k)) && holds(ix, join(k, way)))
+    const cost = (back ? stretch(ix, e, null) + (beyond ? stretch(ix, beyond, e) - stretch(ix, beyond, null) : 0) : stretch(ix, e, beyond)) - .05 * Math.log2(1 + links) - (more ? .12 : 0) + ([.3, .15, 0, -.15][e.weight ?? 2] ?? 0) // whoever asks what led to it wants what mattered
+    if (cost < (best.get(node)?.cost ?? Infinity)) best.set(node, { edge: i, node, more, cost })
+  }
+  return [...best.values()].sort((a, b) => a.cost - b.cost)
+}
+
+/**
+ * Follow it for them: from where the thread has got to, the chain that goes furthest without becoming a stretch.
+ * @param {Index} ix @param {number} root @param {number[]} edges @param {boolean} back @param {number} [most] links in all @returns {number[]}
+ */
+export function furthest(ix, root, edges, back, most = 7) {
+  let layer = [{ edges, cost: 0 }], best = { edges, worth: Infinity }, other = best
+  for (let n = edges.length; n < most && layer.length; n++) {
+    const next = layer.flatMap(l => beside(ix, root, l.edges, back).slice(0, 8).map(c => ({ edges: back ? [c.edge, ...l.edges] : [...l.edges, c.edge], cost: l.cost + c.cost })))
+    layer = next.sort((a, b) => a.cost - b.cost).slice(0, 30)
+    // Each link that holds is worth having, so a longer chain wins until its next link costs more than that.
+    // It should end at something it led to. What was there already will only do if there is nothing else.
+    for (const l of layer) {
+      const worth = l.cost - .12 * l.edges.length, led = verb(ix, { edges: l.edges, leaps: [], cost: 0 }) !== 'fed into'
+      if (led && worth < best.worth) best = { edges: l.edges, worth }
+      if (!led && worth < other.worth) other = { edges: l.edges, worth }
+    }
+  }
+  return best.edges === edges ? other.edges : best.edges
+}
+
 /**
  * Answer "connect a and b" as truthfully as the graph allows.
  * @param {Index} ix @param {number} a @param {number} b @param {Options} [options]
  * @returns {{ kind: 'forward'|'backward', chains: (Path|undefined)[] } | { kind: 'common', root: number, toA: Path, toB: Path } | { kind: 'none' }}
  */
 export function connect(ix, a, b, options = {}) {
-  for (const allowLeaps of [false, true]) {
+  for (const allowLeaps of options.strict ? [false] : [false, true]) {
     const forward = chains(ix, a, b, { ...options, allowLeaps })
     if (forward.length) return { kind: 'forward', chains: forward }
     const backward = chains(ix, b, a, { ...options, allowLeaps })
     if (backward.length) return { kind: 'backward', chains: backward }
-    if (!allowLeaps) {
+    if (!allowLeaps && !options.strict) {
       const shared = commonCause(ix, a, b, options)
       if (shared) return shared
     }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { empty, trace, withExtra } from '../src/browser.ts'
@@ -8,7 +8,7 @@ import { describe, findLeads } from '../src/cues.ts'
 import { buildLeads } from '../src/leads.ts'
 import { connectModel } from '../src/model.ts'
 import { slotsOf, SLOTS } from '../src/scan.ts'
-import { openTrails, type Link } from '../src/trail.ts'
+import { openTrails, type Link, type Trails } from '../src/trail.ts'
 import { answer, index, type Graph } from '../web/search.js'
 
 const pairs = (title: string, text: string) => findLeads(title, [text]).map(l => `${l.cause} > ${l.effect} (${l.relation})`)
@@ -34,15 +34,25 @@ test('categories and the infobox say what a thing is and when it was', () => {
   assert.equal(at('Mercury', '{{disambiguation}}')[0], 'skip')
 })
 
+// How often each title is linked to takes 256 MB, so it is written once for all the tests, and nothing is left behind.
+const top = mkdtempSync(join(tmpdir(), 'clews-')), counted = join(top, 'links.bin')
+// The quotes stay open until this process is gone, so what can't go now is left to the system's own tidying: a few bytes.
+process.on('exit', () => { rmSync(counted, { force: true }); try { rmSync(top, { recursive: true, force: true }) } catch {} })
+{
+  const counts = new Uint32Array(SLOTS * 2)
+  for (const t of ['A', 'B', 'C', 'D', 'P', 'L', 'Town']) for (const s of slotsOf(t)) counts[s] = t === 'D' ? 9000 : 100
+  writeFileSync(counted, new Uint8Array(counts.buffer))
+}
+
 /** A tiny scan on disk: A > B > C, with a second, likelier way from A to C through D that no sentence really supports. */
 async function tiny() {
-  const dir = mkdtempSync(join(tmpdir(), 'clews-')), counts = new Uint32Array(SLOTS * 2)
-  for (const t of ['A', 'B', 'C', 'D', 'P', 'L', 'Town']) for (const s of slotsOf(t)) counts[s] = t === 'D' ? 9000 : 100
+  const dir = mkdtempSync(join(top, 'scan-'))
   const lead = (a: string, b: string) => `C\tSource\t${a}\t${b}\tcaused\t8\tled to\t1\t1\t${a} led to ${b}, says the article.`
-  writeFileSync(join(dir, 'links.bin'), new Uint8Array(counts.buffer))
+  linkSync(counted, join(dir, 'links.bin'))
   writeFileSync(join(dir, 'part-0.tsv'), ['A\tA\tevent\t1900\t1900\t9\tfirst', 'A\tB\tevent\t1910\t1910\t9\t', 'A\tC\tevent\t1920\t1920\t9\t', 'A\tD\tevent\t1911\t1911\t9\t', 'A\tP\tperson\t1905\t\t9\t', 'A\tL\tperson\t1995\t\t9\t', 'A\tTown\tplace\t\t\t9\t',
     'R\tAlpha\tA', lead('Alpha', 'B'), lead('B', 'C'), lead('A', 'D'), lead('D', 'C'), lead('A', 'P'), lead('A', 'Town'), lead('C', 'A'), lead('L', 'C')].join('\n') + '\n')
   const made = await buildLeads(dir, join(dir, 'out'), null, { sampled: 0 })
+  rmSync(join(dir, 'links.bin'))
   return { dir: join(dir, 'out'), made, open: (g: Graph = { nodes: [], edges: [], articles: [] }) => openTrails(join(dir, 'out'), g)! }
 }
 
@@ -97,4 +107,13 @@ test('every concept outside the graph has a place of its own, in order of time, 
   assert.ok(all.length && all.every(p => p.at?.every(v => Math.abs(v) <= 8)) && !all.some(p => p.title === 'A' || p.title === 'C'))
   assert.equal(T.about('A')!.at, undefined)
   assert.equal(T.star(all.length), undefined)
+})
+
+test('one thing alone gets the likeliest links into it or out of it, without what is known or was found false', async () => {
+  const { open } = await tiny(), T = open(), causes = (t: Trails, not?: Set<number>) => t.beside('C', true, not).links.map(l => l.cause).sort()
+  assert.deepEqual(causes(T), ['B', 'D']); assert.deepEqual(T.beside('A', false).stops.map(s => s.title).sort(), ['A', 'B', 'D'])
+  const [first] = T.beside('C', true).links; T.settle(first!.id, false, ''); assert.equal(causes(T).length, 1); assert.deepEqual(causes(T, new Set(T.beside('C', true).links.map(l => l.id))), [])
+  assert.deepEqual(T.beside('Nothing', true), { stops: [], links: [] })
+  const node = (title: string, year: number) => ({ title, kind: 'event' as const, year, end: year, about: '', aka: [] })
+  assert.deepEqual(causes(open({ nodes: [node('B', 1910), node('C', 1920)], edges: [{ from: 0, to: 1, weakens: false, evidence: [{ article: 0, quote: 'q', how: '', strength: 2, relation: 'caused' }] }], articles: [['T', 1]] })), ['D'])
 })

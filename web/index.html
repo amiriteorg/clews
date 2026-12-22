@@ -25,7 +25,10 @@
 <main>
   <section id="hero">
     <div id="case">
+    <div id="modes" role="group" aria-label="What to look for"><button type="button" data-mode="between" aria-pressed="true">Connect two</button><button type="button" data-mode="before" aria-pressed="false">What led to it?</button><button type="button" data-mode="after" aria-pressed="false">What came of it?</button></div>
     <form id="ask" autocomplete="off">
+      <p id="lead-in"><span class="b">What led to</span><span class="a">What came of</span></p>
+      <div class="field" id="lone"><input id="one" role="combobox" aria-label="One thing" placeholder="Something" aria-expanded="false" aria-autocomplete="list" aria-controls="one-list" spellcheck="false"><ul id="one-list" role="listbox" aria-label="Matching concepts" hidden></ul></div>
       <div class="field"><input id="from" role="combobox" aria-label="From" placeholder="Something" aria-expanded="false" aria-autocomplete="list" aria-controls="from-list" spellcheck="false"><ul id="from-list" role="listbox" aria-label="Matching concepts" hidden></ul></div>
       <p id="verb">led to</p>
       <div class="field"><input id="to" role="combobox" aria-label="To" placeholder="Something else" aria-expanded="false" aria-autocomplete="list" aria-controls="to-list" spellcheck="false"><ul id="to-list" role="listbox" aria-label="Matching concepts" hidden></ul></div>
@@ -33,12 +36,13 @@
     <div id="answer" aria-live="polite"><p id="status">Loading the graph…</p></div>
     <div class="bar"><button type="button" id="ride" class="go" hidden>Follow the thread</button><button type="button" id="own-way" hidden>Pull it yourself</button><button type="button" id="surprise">Random case</button><button type="button" id="swap" aria-label="Swap" title="Swap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v15M3 15l4 4 4-4M17 20V5M13 9l4-4 4 4"/></svg></button><span id="more"></span></div>
     </div>
-    <div id="pull" hidden>
+    <div id="pull" role="group" hidden>
       <p id="p-goal"><span></span><span id="p-count"></span></p>
       <h2 id="p-ask"></h2>
       <p id="p-says" aria-live="polite"></p>
       <div id="p-list" role="group" aria-labelledby="p-ask"></div>
       <div class="bar"><button type="button" id="p-back">Pull back</button><button type="button" id="p-show">Show me</button></div>
+      <div class="bar" id="h-bar"></div>
     </div>
   </section>
   <div id="steps"></div>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answer, chains, choices, connect, fit, index, onward, slugs, type Graph, type Path, along, beside, furthest, holds } from '../web/search.js'
+import { answer, chains, choices, connect, fit, index, onward, slugs, type Graph, type Path, along, beside, furthest, holds, strands } from '../web/search.js'
 import { spread } from '../web/spread.js'
 import { readFileSync } from 'node:fs'
 import { layout, radius, unwind, wind } from '../web/ball.js'
@@ -181,4 +181,18 @@ test('every chain followed from one end is one the search between two things fin
     const path = along(ix, { edges, leaps: [], cost: 0 }); seen++; assert.equal(path.at(back ? -1 : 0), i); assert.ok(chains(ix, path[0]!, path.at(-1)!)[edges.length])
   }
   assert.ok(seen > 200)
+})
+
+test('all that led to something, or came of it, is several chains that share nothing but that', () => {
+  const ix = index(JSON.parse(readFileSync(new URL('../web/graph.json', import.meta.url), 'utf8'))); let many = 0
+  for (let i = 0; i < ix.nodes.length; i += 23) for (const back of [true, false]) {
+    const all = strands(ix, i, back), seen = new Set<number>(); assert.ok(all.length <= 5); if (all.length > 2) many++
+    for (const edges of all) {
+      const path = along(ix, { edges, leaps: [], cost: 0 }), rest = back ? path.slice(0, -1) : path.slice(1)
+      assert.equal(path.at(back ? -1 : 0), i); assert.ok(edges.length <= 4 && holds(ix, edges)); assert.ok((back ? edges.slice(0, -1) : edges.slice(1)).every(e => (ix.edges[e]!.weight ?? 2) >= 2))
+      for (const n of rest) { assert.ok(!seen.has(n)); seen.add(n) }
+      assert.ok((back ? rest.slice(0, -1) : rest.slice(1)).every(n => ix.nodes[n]!.kind !== 'phenomenon'))
+    }
+  }
+  assert.ok(many > 50)
 })

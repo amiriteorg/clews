@@ -1,6 +1,6 @@
 import { Resvg } from '@resvg/resvg-js'
 import { fileURLToPath } from 'node:url'
-import { DAY, scene } from '../web/scene.js'
+import { DAY, fan, scene } from '../web/scene.js'
 
 const font = (w: number) => fileURLToPath(new URL(`../brand/FamiljenGrotesk-${w}.ttf`, import.meta.url))
 const escape = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
@@ -16,7 +16,9 @@ function headline(text: string, width: number) {
 }
 
 /** The picture a shared chain shows in a feed: 1200 by 630, always in the daylight colours. */
-export function cardSvg(title: string, stops: { title: string; when: string }[] | null) {
+export const cardSvg = (title: string, stops: { title: string; when: string }[] | null) => sheet(title, scene(stops, 1080, 340, DAY, 1.3))
+
+function sheet(title: string, picture: string) {
   const { size, lines } = headline(title, 1080)
   const top = 150 + size * .3
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
@@ -24,11 +26,14 @@ export function cardSvg(title: string, stops: { title: string; when: string }[] 
 <rect width="1200" height="630" fill="${DAY.paper}"/>
 <text x="60" y="82" font-size="34" letter-spacing="-.6">Clews</text>
 ${lines.map((l, i) => `<text x="60" y="${top + i * size * 1.06}" font-size="${size}" letter-spacing="${-size * .018}">${escape(l)}</text>`).join('')}
-<g class="pic" transform="translate(60 ${lines.length > 2 ? 290 : 262})">${scene(stops, 1080, 340, DAY, 1.3)}</g></svg>`
+<g class="pic" transform="translate(60 ${lines.length > 2 ? 290 : 262})">${picture}</g></svg>`
 }
 
 export const cardPng = (title: string, stops: { title: string; when: string }[] | null) =>
   toPng(cardSvg(title, stops), 1200)
+
+/** The same for all that led to one thing, or came of it. */
+export const fanPng = (title: string, ways: { near: string; far: string }[], back: boolean) => toPng(sheet(title, fan(ways, back, 1080, 340, DAY)), 1200)
 
 export const toPng = (svg: string, width: number) =>
   new Resvg(svg, { fitTo: { mode: 'width', value: width }, font: { fontFiles: [400, 500, 700].map(font), loadSystemFonts: false, defaultFontFamily: 'Familjen Grotesk' } }).render().asPng()

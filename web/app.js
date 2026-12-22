@@ -54,8 +54,9 @@ async function start(base, cases) {
   // Every name of every concept, for typing and for addresses. That takes a slow phone most of a second, so it waits until somebody asks.
   const allNames = () => (names ??= ix.nodes.map(n => { let f = folded.get(n.title); if (!f) folded.set(n.title, f = [n.title, ...n.aka.map(t => t.replace(/\s*\([^)]*\)/g, ''))].map(fold)); return f }))
   const named = s => { const i = (bySlug ??= slugs(ix)).get(s); return i === undefined ? undefined : ix.nodes[i].title }
+  let stale = false // something was found that the graph on screen doesn't have yet
   function layers() {
-    let graph = base
+    stale = false; let graph = base
     if (mine?.links.length) graph = lib.withExtra(graph, mine, { mine: true })
     if (loose?.links.length) graph = lib.withExtra(graph, loose, { lead: true })
     ix = index(graph)
@@ -196,6 +197,7 @@ async function start(base, cases) {
 
   let search = null // the search under way, so that a new case can stop it
   async function run(turned = '') {
+    if (stale) layers()
     search?.abort(); search = null; leave(); hunt.leave(); $('case').hidden = false; won = null; turnOf = {}
     const { from: A, to: B, banned } = state
     if (!A || !B) return say('led to', 'Pick two things')
@@ -350,7 +352,8 @@ async function start(base, cases) {
   // ---- One thing alone: what led to it, or what came of it ----
   const hunt = createHunt({
     el, button, note, count, when, world, words, get ix() { return ix }, get byTitle() { return byTitle }, wide: () => aside.matches && innerHeight > 520,
-    begin(title, back) { search?.abort(); search = null; leave(); won = null; turnOf = {}; state.one = title; state.steps = 0; state.pull = false; say('', `What ${back ? 'led to' : 'came of'} ${title}?`); scrollTo(0, 0); show([], [place(title)]) },
+    share(what) { summary = what; share.open() }, hang(ways, root, back) { world.show(ways.map(nodes => ({ nodes, leaps: [], leads: nodes.slice(1).flatMap((n, k) => (ix.out[nodes[k]].some(e => ix.edges[e].to === n && !ix.edges[e].evidence[0].lead) ? [] : [k])) })), [], { root, back }) },
+    begin(title, back) { if (stale) layers(); search?.abort(); search = null; leave(); won = null; turnOf = {}; state.one = title; state.steps = 0; state.pull = false; say('', `What ${back ? 'led to' : 'came of'} ${title}?`); scrollTo(0, 0); show([], [place(title)]) },
     settled() { measure(); world.travel(null); addressOf(hunt.address(), hunt.title()) },
     read(found, [a, b]) { hunt.leave(); state.banned.clear(); Object.assign(state, { from: a, to: b, steps: found.steps }); settle(found) },
     /** Ask for what the graph doesn't have, have it read, and lay what holds over the graph. `busy` is called if that takes a model. */
@@ -372,7 +375,8 @@ async function start(base, cases) {
       const lay = (extra, links) => lib.keep(extra, { stops: [...all.values()].filter(s => links.some(l => l.cause === s.title || l.effect === s.title)), links }, l => hows.get(l.id) ?? l.how ?? '')
       if (good.length) { lay(mine, good); if (own.connected()) await own.save(mine) }
       if (loosely.length) { lay(loose, loosely); for (const l of loosely) leadIds.set(pair(l.cause, l.effect), l.id) }
-      if (good.length + loosely.length) layers()
+      // Somebody may have begun to read by now. The ball under them is left alone, and what was found joins it afterwards.
+      if (good.length + loosely.length) hunt.on ? layers() : (stale = true)
       return { found: good.length + loosely.length, spent }
     },
   })
@@ -588,7 +592,7 @@ async function start(base, cases) {
   let spot = [0, 0]
   function point(i, x, y, press) {
     wanted++
-    if (hunt.on) { const c = hunt.offers(i); if (press) { if (c) hunt.go(ix.nodes[i].title) } else world.tug(c ? i : -1); return }
+    if (hunt.on) { const c = hunt.offers(i); if (press) { if (c) hunt.choose(i) } else world.tug(c ? i : -1); return }
     if (game) { const c = i < 0 ? null : game.offers.find(o => o.node === i); if (press) { if (c) pull(c) } else world.tug(c ? i : -1); return }
     if (press) pin(i < 0 ? null : i)
     else if (pinned === null) i < 0 ? ($('tip').hidden = true) : card(i, x, y)
@@ -654,8 +658,8 @@ async function start(base, cases) {
     if (a === 'before' || a === 'after') {
       const given = here === null && server ? $('one').getAttribute('value') : '', t = byTitle.has(given) ? given : named(b) ?? (follows ? await call(`/api/find?exact&q=${encodeURIComponent(given || b.replaceAll('-', ' '))}`).then(l => l[0] && (places.set(l[0].title, l[0]), l[0].title), () => undefined) : undefined)
       if (!t) return false
-      if (hunt.on && `${a},${slug(t)}` === here) return true
-      hunt.start(t, a === 'before'); return true
+      if (hunt.on && [a, slug(t), ...(n === 'all' ? [n] : [])].join() === here) return true
+      hunt.start(t, a === 'before', undefined, n === 'all'); return true
     }
     // The server has written the names of the first address into the page, which saves looking them up.
     const given = here === null && server ? ['from', 'to'].map(id => $(id).getAttribute('value')) : []

@@ -78,3 +78,20 @@ export function scene(stops, W, H, c, scale = 1) {
   }
   return `<path class="thread" pathLength="1" d="${d}" fill="none" stroke="${c.thread}" stroke-width="${f(w)}"/><g transform="translate(${f(B)} ${f(by)}) scale(${B / 100})">${clew(c.thread, strands)}</g>${dots}${labels}`
 }
+
+/**
+ * Several threads that run into one ball, or out of it. Each is named by what touches the ball and by where it begins or ends.
+ * @param {{ near: string, far: string }[]} ways `far` is empty for a thread of one link
+ * @param {boolean} back whether they lead into it @param {number} W @param {number} H @param {Palette} c
+ */
+export function fan(ways, back, W, H, c) {
+  const B = 96, at = (/** @type {number} */ x) => f(back ? x : W - x), hub = W - B - 8, gap = Math.min(74, (H - 40) / Math.max(1, ways.length - 1)), top = H / 2 - gap * (ways.length - 1) / 2
+  let lines = '', dots = '', names = ''
+  ways.forEach(({ near, far }, k) => {
+    const y = top + k * gap, x = far ? 330 : 520, end = H / 2 + (y - H / 2) * .42, dot = (/** @type {number} */ cx, /** @type {number} */ r) => `<circle cx="${at(cx)}" cy="${f(y)}" r="${r}" fill="${c.paper}" stroke="${c.ink}" stroke-width="4.5"/>`
+    lines += `<path d="M${at(x)},${f(y)}H${at(560)}C${at(720)},${f(y)} ${at(hub - 190)},${f(end)} ${at(hub)},${f(end)}" fill="none" stroke="${c.thread}" stroke-width="7" stroke-linecap="round"/>`
+    if (far) { dots += `<circle cx="${at(x)}" cy="${f(y)}" r="8" fill="${c.thread}"/>`; names += `<text class="y" text-anchor="${back ? 'end' : 'start'}" x="${at(x - 22)}" y="${f(y + 7)}">${safe(wrap(far, 30, 1)[0] ?? '')}</text>` }
+    dots += dot(520, 11); names += `<text text-anchor="middle" x="${at(520)}" y="${f(y - 21)}">${safe(wrap(near, 34, 1)[0] ?? '')}</text>`
+  })
+  return `${lines}<circle cx="${at(hub)}" cy="${f(H / 2)}" r="${B}" fill="${c.paper}"/><g transform="translate(${at(hub)} ${f(H / 2)}) scale(${B / 100})">${clew(c.thread, 9)}</g>${dots}${names}`
+}

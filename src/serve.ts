@@ -8,13 +8,13 @@ import { isIPv6 } from 'node:net'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { brotliCompressSync, constants } from 'node:zlib'
 import { withExtra, type Extra } from './browser.ts'
-import { cardPng } from './card.ts'
+import { cardPng, fanPng } from './card.ts'
 import { judgeWith, type Judge } from './check.ts'
 import { KINDS } from './extract.ts'
 import { openModel } from './meaning.ts'
 import { readWith, telling, type Read } from './story.ts'
 import { openTrails, type Trails } from './trail.ts'
-import { answer, chains, index, keyOf, onward, slug, slugs, stops, type Graph, type Path, type Story } from '../web/search.js'
+import { along, answer, chains, type Graph, index, keyOf, onward, type Path, slug, slugs, stops, type Story, strands } from '../web/search.js'
 import { PARTS, pack as mapOf, partOf, sentences } from '../web/map.js'
 
 const ROOT = fileURLToPath(new URL('../web/', import.meta.url))
@@ -84,9 +84,9 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
 
   async function page(req: IncomingMessage, res: ServerResponse, parts: string[]) {
     // One thing alone: what led to it, or what came of it.
-    if (parts.length === 2 && (parts[0] === 'before' || parts[0] === 'after')) {
+    if ((parts.length === 2 || (parts.length === 3 && parts[2] === 'all')) && (parts[0] === 'before' || parts[0] === 'after')) {
       const back = parts[0] === 'before', i = names.get(parts[1]!), title = i !== undefined ? ix.nodes[i]!.title : trails?.named(parts[1]!.replaceAll('-', ' '))?.title
-      if (title) return send(res, 200, 'text/html; charset=utf-8', await shell(req, `What ${back ? 'led to' : 'came of'} ${title}?`, '/card.png', [], `Follow the thread ${back ? 'back, one cause at a time' : 'on, one effect at a time'}, each one quoted from Wikipedia.`, [title], `/${parts[0]}/${encodeURIComponent(slug(title))}`, parts[0]), { 'Cache-Control': 'no-cache' })
+      if (title) return send(res, 200, 'text/html; charset=utf-8', await shell(req, `What ${back ? 'led to' : 'came of'} ${title}?`, i !== undefined && strands(ix, i, back).length > 1 ? `/card/${parts[0]}/${encodeURIComponent(slug(title))}.png` : '/card.png', [], `Follow the thread ${back ? 'back, one cause at a time' : 'on, one effect at a time'}, each one quoted from Wikipedia.`, [title], `/${parts[0]}/${encodeURIComponent(slug(title))}`, parts[0]), { 'Cache-Control': 'no-cache' })
     }
     // An address that ends in /pull asks for the chain instead of telling it, and so must its preview.
     const dare = parts.length === 3 && parts[2] === 'pull', found = lookup(dare ? parts.slice(0, 2) : parts)
@@ -130,9 +130,15 @@ export function app({ graph: base, cases = [], trails, judge, read, checksPerDay
 <meta name="twitter:card" content="summary_large_image">`
 
   async function card(req: IncomingMessage, res: ServerResponse, parts: string[]) {
-    const key = parts.join('/'), found = cards.has(key) ? null : lookup(parts)
+    const key = parts.join('/'), found = cards.has(key) ? null : lookup(parts), back = parts[0] === 'before', one = parts.length === 2 && (back || parts[0] === 'after') ? names.get(parts[1]!) : undefined
+    if (!cards.has(key) && one !== undefined) {
+      const ways = strands(ix, one, back).map(edges => { const all = along(ix, { edges, leaps: [], cost: 0 }).map(i => ix.nodes[i]!.title); if (back) all.reverse(); return { near: all[1]!, far: all.length > 2 ? all.at(-1)! : '' } })
+      if (ways.length < 2) return send(res, 404, 'text/plain', 'Not found', { 'Cache-Control': 'no-store' })
+      if (cards.size >= 300) cards.delete(cards.keys().next().value!)
+      cards.set(key, await inTurn(req, () => fanPng(`What ${back ? 'led to' : 'came of'} ${ix.nodes[one]!.title}?`, ways, back)))
+    }
     if (!cards.has(key)) {
-      if (!found) return send(res, 404, 'text/plain', 'Not found')
+      if (!found) return send(res, 404, 'text/plain', 'Not found', { 'Cache-Control': 'no-store' })
       if (cards.size >= 300) cards.delete(cards.keys().next().value!)
       cards.set(key, await inTurn(req, () => cardPng(found.headline, found.path && stops(ix, found.path))))
     }

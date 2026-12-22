@@ -166,6 +166,8 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
   function hang(i, p) { p.forEach((v, d) => { home[i * 3 + d] = v }); wind(p).forEach((v, d) => { at[i * 3 + d] = v }) }
   /** While somebody pulls the thread themselves: what they can choose from, where it should end, and how cold it has gone. */
   let game = null, kept = null, whole = 0
+  /** While several threads hang from one thing: which that is, and which of them is under the finger. */
+  let fan = null
   let byTitle = new Map()
   const strays = new Map()
   /** Where something is, in the graph or not. Outside it, the date says how far out and the name says which way. */
@@ -264,7 +266,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     return { f, q: facing(plus(f.map(v => v * Math.cos(tilt)), u, -Math.sin(tilt)), u) }
   }
   function pose() {
-    const box = free(true), stops = game ? game.spots : threads.length ? threads.flatMap(t => t.at) : marks.map(locate), q = best ??= bestSide(stops, game?.was), whole = { x: 0, y: 0, z: 0, dist: back(R * 1.02, box), q, ...lay(box) }
+    const box = free(true), stops = game ? game.spots : threads.length ? threads.flatMap(t => t.at) : marks.map(locate), q = best ??= fan?.side ?? bestSide(stops, game?.was), whole = { x: 0, y: 0, z: 0, dist: back(R * 1.02, box), q, ...lay(box) }
     if ((threads.length || game) && chosen < 0) {
       // Come as close as the case allows, so that its thread fills the room there is and the ball runs on past the edges.
       const [x, y, z] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(v => axis.set(...v).applyQuaternion(q).toArray()), flat = stops.map(p => [dot(p, x), dot(p, y), dot(p, z)]), side = k => { const v = flat.map(p => p[k]); return (Math.min(...v) + Math.max(...v)) / 2 }
@@ -379,8 +381,9 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     if (game) { game.chill = calm ? +game.cold : mix(game.chill, +game.cold, 1 - Math.exp(-dt * 4)); if (Math.abs(game.chill - +game.cold) > .01) fading = true }
     const red = game ? thread.map((v, d) => mix(v, colour.soft[d] / 255, game.chill)) : thread
     threads.forEach((t, i) => {
-      const n = t.nodes.length - 1, mine = ride.t === i
-      t.string.set({ way: game?.back ? -1 : 1, alpha: (mine ? 1 : mix(1, .3, near)) * dim, hue: red, pulse: (game ? 1 - game.chill : 1) * pulse * (mine ? 1 : 1 - near), drawn: [drawn ? drawnTo * n + .0001 : -1, mine ? mix(n + 1, ride.s.x, smooth(ride.near.x * 2)) : n + 1], thick: mix(mix(.034, .021, near), .06, smooth(ended)) }, mix(dark ? .4 : .18, dark ? .85 : .4, smooth(ended)))
+      const n = t.nodes.length - 1, mine = ride.t === i || !!fan
+      if (fan) { const to = fan.lit >= 0 && fan.lit !== i ? .22 : 1; t.lit = calm ? to : mix(t.lit ?? 1, to, 1 - Math.exp(-dt * 10)); if (Math.abs(t.lit - to) > .01) fading = true }
+      t.string.set({ way: game?.back ? -1 : 1, alpha: (mine ? 1 : mix(1, .3, near)) * dim * (t.lit ?? 1), hue: red, pulse: (game ? 1 - game.chill : 1) * pulse * (mine ? 1 : 1 - near), drawn: [drawn ? drawnTo * n + .0001 : -1, mine ? mix(n + 1, ride.s.x, smooth(ride.near.x * 2)) : n + 1], thick: mix(mix(.034, .021, near), .06, smooth(ended)) }, mix(dark ? .4 : .18, dark ? .85 : .4, smooth(ended)))
     })
     // What can be pulled: thin strands from where the thread has got to, the one under the finger red.
     for (const [k, o] of (game?.offers ?? []).entries()) {
@@ -475,7 +478,13 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     // The stops of the case
     const stops = [], going = near > .5 && chosen < 0
     threads.forEach((t, w) => t.nodes.forEach((i, k) => { const g = smooth((reach * (t.nodes.length - 1) - k) / .16 + 1); if (born > .72 && veil < .9) stops.push({ title: ix.nodes[i].title, n: k + 1, year: ix.nodes[i].year, at: t.at[k], end: k === t.nodes.length - 1, g, now: chosen < 0 && (!going || (w === ride.t && Math.abs(k - ride.s.x) < .75)) }) }))
-    if (game) {
+    if (fan) {
+      // What touches it is named first, then where each thread begins. The thing itself is drawn once.
+      const once = new Set(); let w = -1
+      for (const s of stops) { if (s.n === 1) w++; const t = threads[w], root = s.title === ix.nodes[fan.root].title; s.now = root || t.nodes[fan.back ? t.nodes.length - 2 : 1] === byTitle.get(s.title); s.end = root; s.past = !s.now; s.w = w; s.n = s.now && !root ? w + 1 : undefined }
+      stops.splice(0, stops.length, ...stops.filter(s => !once.has(s.title) && once.add(s.title)))
+      if (fan.lit >= 0) for (const s of stops) if (s.w !== fan.lit && !s.end) s.faint = true; else s.tugged = !s.end
+    } else if (game) {
       const [goal, start] = [ix.nodes[game.goal], ix.nodes[game.start]]
       for (const s of stops) { const asked = game.goal < 0 && s.n === 1; s.now = s.n === stops.length || asked; s.end = asked; s.past = !s.now; if (game.back) s.n = undefined } // the last one leads on, and those before it step back to dots on the thread
       if (!threads.length) stops.push({ title: start.title, n: game.goal < 0 ? undefined : 1, end: game.goal < 0, year: start.year, at: spot(game.start), g: 1, now: true })
@@ -483,10 +492,10 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
       for (const o of game.offers) if (o.i !== game.goal) stops.push({ title: ix.nodes[o.i].title, year: ix.nodes[o.i].year, at: spot(o.i), g: o.g ?? 0, offer: true, tugged: o.i === game.tug })
     } else if (!threads.length) for (const p of new Map([...probes.flatMap(p => (p.state === 'torn' ? [] : p.ends)), ...marks].map(p => [p.title, p])).values()) stops.push({ title: p.title, at: locate(p), end: marks.length > 1 && p.title === marks[1].title, g: 1, now: marks.some(m => m.title === p.title) })
     // Each stop has its number, so that which way the thread runs is never in doubt.
-    const ring = (at, end, g, n, past = false) => {
-      const p = project(...at); if (!p) return null
+    const ring = (at, end, g, n, past = false, faint = false) => {
+      const p = project(...at); if (!p) return null; if (faint) past = true
       let r = (n ? mix(W < 640 ? 10.5 : 13, clamp(26 / p[2] ** .8, 5, 15), smooth(near)) : clamp(26 / p[2] ** .8, 4.5, 15)), full = r; r *= g; if (g < .01) return [p, full]
-      if (past) { pen.globalAlpha = haze(p[2]) * g; pen.beginPath(); pen.arc(p[0], p[1], 5, 0, 7); pen.fillStyle = css(game?.cold ? soft : thread); pen.fill(); return [p, 5] }
+      if (past) { pen.globalAlpha = haze(p[2]) * g * (faint ? .3 : 1); pen.beginPath(); pen.arc(p[0], p[1], 5, 0, 7); pen.fillStyle = css(game?.cold ? soft : thread); pen.fill(); return [p, 5] }
       pen.globalAlpha = Math.max(near > .5 ? .35 : 1, haze(p[2])) * g; pen.beginPath(); pen.arc(p[0], p[1], r, 0, 7); pen.fillStyle = end ? css(thread) : bgText; pen.fill()
       if (n && r > 8) { if (!end) { pen.strokeStyle = css(thread); pen.lineWidth = 2.5; pen.stroke() } pen.fillStyle = end ? '#fff' : css(ink); pen.font = `700 ${(r * 1.12).toFixed(1)}px ${font}`; const w = pen.measureText(n).width; pen.fillText(n, p[0] - w / 2, p[1] + r * .38) }
       else if (end) { pen.beginPath(); pen.arc(p[0], p[1], r * .4, 0, 7); pen.fillStyle = bgText; pen.fill() } else { pen.strokeStyle = css(ink); pen.lineWidth = Math.max(2, r * .34); pen.stroke() }
@@ -495,7 +504,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     for (const g of ghosts) for (const s of g.stops ?? []) ring(s.at, s.end, clamp(g.a, 0, 1))
     // Only the stop being visited may stand on its picture.
     const [hx, hy, hw, hh] = all.hole.value, on = p => p && all.held.value > .01 && Math.abs(p[0] * ratio - hx) < hw + 14 && Math.abs((H - p[1]) * ratio - hy) < hh + 14
-    for (const s of stops) { const q = ring(s.at, s.end, s.g * (1 - veil) * (!s.now && on(project(...s.at)) ? 1 - all.held.value : 1), s.n, s.past); if (!q) continue; [s.p, s.r] = q }
+    for (const s of stops) { const q = ring(s.at, s.end, s.g * (1 - veil) * (!s.now && on(project(...s.at)) ? 1 - all.held.value : 1), s.n, s.past, s.faint); if (!q) continue; [s.p, s.r] = q }
     for (const t of threads) for (let i = 0; i < t.points.length; i += 3) { const q = project(...t.points[i].p); if (q) line.push(q[0], q[1]) }
     const picked = chosen >= 0 ? project(...spot(chosen)) : null
     if (picked) want(ix.nodes[chosen].title, picked, spot(chosen), { key: ix.nodes[chosen].title, size: 24, weight: 700, fill: css(ink), a: 1, gap: 16, slots: SLOTS, rank: 0 })
@@ -506,9 +515,9 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     const slim = !wide() && !cut, passing = slim && threads.length && near > .05 && near <= .5
     for (const s of stops.filter(s => s.p && chosen < 0 && !passing && !(going && covered > .3)).sort((a, b) => (b.tugged ?? 0) - (a.tugged ?? 0) || b.now - a.now || b.end - a.end || (a.past ?? 0) - (b.past ?? 0) || a.p[2] - b.p[2])) {
       if (!rings && !(going && s.now)) { rings = true; for (const { p, r } of stops) if (p) taken.push([p[0] - r, p[1] - r, p[0] + r, p[1] + r]) }
-      if (slim && (going && s.now || s.past)) continue
+      if (s.faint || (slim && (going && s.now || s.past && !s.tugged))) continue
       const name = s.title.length > 40 ? s.title.slice(0, 38) + '…' : s.title
-      const found = want(name, s.p, s.at, { key: s.title, size: near < .5 ? (W < 640 ? 15 : 18) : clamp(s.now ? 46 / s.p[2] ** .7 : 15, 15, 25), sub: near < .5 && s.year != null && !s.offer && !s.past ? yearText(s.year) : '', weight: 700, fill: css(ink), a: Math.max(.55, haze(s.p[2])), gap: s.r + 9, slots: SLOTS, rank: 0, yet: s.g > .5 })
+      const found = want(name, s.p, s.at, { key: s.title, size: near < .5 ? (W < 640 ? 15 : fan && s.past ? 15 : 18) : clamp(s.now ? 46 / s.p[2] ** .7 : 15, 15, 25), sub: near < .5 && s.year != null && !s.offer && !s.past ? yearText(s.year) : '', weight: 700, fill: css(ink), a: Math.max(.55, haze(s.p[2])), gap: s.r + 9, slots: SLOTS, rank: 0, yet: s.g > .5 })
       if (!found && near < .5) want(name, s.p, s.at, { key: s.title, size: 13, weight: 700, fill: css(ink), a: 1, gap: s.r + 4, slots: SLOTS, rank: 0, yet: s.g > .5 })
     }
     taken.push(...years(dt, calm, near, css, clear))
@@ -548,7 +557,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     // From outside, only what is on the near half can be picked. The rest is behind it.
     const inside = smooth(ride.near.x), half = -dot(eye, ahead) + .8
     const [ex, ey, ez] = eye, [fx, fy, fz] = ahead, [rx, ry, rz] = right, [ux, uy, uz] = up, by = FOV * H / 2, cx = (1 + cam.ox.x) * W / 2, cy = (1 - cam.oy.x) * H / 2
-    if (game) { for (const { i } of game.offers) { const p = project(...spot(i)), f = p && Math.hypot(p[0] - px, p[1] - py); if (p && f < reach + 14 && f < d) { d = f; best = i } } return best }
+    if (game || fan) { for (const i of game ? game.offers.map(o => o.i) : threads.flatMap(t => t.nodes)) { const p = project(...spot(i)), f = p && Math.hypot(p[0] - px, p[1] - py); if (p && f < reach + 14 && f < d) { d = f; best = i } } return best }
     for (let i = 0, k = 0; i < links.length; i++, k += 3) {
       const a = at[k] - ex, b = at[k + 1] - ey, c = at[k + 2] - ez, z = a * fx + b * fy + c * fz; if (z < .1) continue
       const x = cx + (a * rx + b * ry + c * rz) * by / z - px, y = cy - (a * ux + b * uy + c * uz) * by / z - py, f = x * x + y * y, e = f + Math.max(0, z - focus + 2) * 9 - Math.min(900, links[i] * 32) // what is in front goes first, and what has a story to tell
@@ -558,7 +567,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
   }
   /** The same among everything outside the graph. Looked for only when the pointer rests, as there are hundreds of thousands. */
   function nearestStar(px, py, reach) {
-    if (!dust || game) return -1
+    if (!dust || game || fan) return -1
     let best = -1, d = reach * reach
     const [ex, ey, ez] = eye, [fx, fy, fz] = ahead, [rx, ry, rz] = right, [ux, uy, uz] = up, by = FOV * H / 2, cx = (1 + cam.ox.x) * W / 2, cy = (1 - cam.oy.x) * H / 2, part = 8 / 32767
     for (let i = 0, k = 0, n = dust.length / 3 * few; i < n; i++, k += 3) {
@@ -667,6 +676,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
   function clearThreads() {
     const far = mix(whole, 1, ease(drawn)); whole = 0
     if (game) { for (const o of game.offers) o.string.free(); game = null }
+    fan = null
     for (const t of threads) { const n = t.nodes.length - 1; ghosts.push({ a: 1, string: t.string, reach: far * n + .0001, stops: t.at.map((at, k) => ({ at, end: k === n })).filter((_, k) => k <= far * n) }) }
     for (const p of probes) p.state === 'held' ? ghosts.push({ a: 1, string: p.string, reach: 9 }) : p.string.free()
     threads = []; probes = []
@@ -686,6 +696,22 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
     }
     for (const i of all) { if (still.has(i)) continue; if (!moved.has(i)) moved.set(i, root(i)); hang(i, unwind(P.get(i))) }
     if (all.length) tie()
+  }
+  /**
+   * Threads that hang from one thing fan out from it, each in a lane of its own, the first at the top. How far out something hangs is still its date.
+   * Gives back the side they are best seen from: time runs to the right.
+   */
+  function fanOut(paths, { root: hub, back }) {
+    const u = unit(spot(hub)), e1 = unit(cross(u, Math.abs(u[1]) > .8 ? [1, 0, 0] : [0, 1, 0])), e2 = cross(u, e1), n = paths.length, top = back ? -1 : 1, seen = new Set([hub])
+    paths.forEach((path, w) => {
+      const lane = (n > 1 ? 1 - 2 * w / (n - 1) : 0) * (n > 2 ? 1.25 : .8) * top, way = plus(e1.map(v => v * Math.cos(lane)), e2, Math.sin(lane)), out = back ? [...path].reverse() : path
+      out.forEach((i, k) => {
+        if (seen.has(i)) return
+        seen.add(i); const turn = .62 + (k - 1) * .4 + (w % 2) * .12, r = Math.max(R * .34, Math.hypot(...spot(i))) // the very old would all lie on one another
+        if (!moved.has(i)) moved.set(i, root(i)); hang(i, unwind(plus(u.map(v => v * Math.cos(turn)), way, Math.sin(turn)).map(v => v * r)))
+      })
+    })
+    tie(); return facing(plus(u, e1, 1.15).map(v => -v), e2.map(v => v * top))
   }
   /** Give the graphics card the place of every concept and both ends of every link. */
   function tie() {
@@ -723,9 +749,9 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
       // Somebody is following a thread, and more was found: what hangs on the screen stays where it is.
       kept = held && { ...held, offers: [], still: held.still.flatMap(([t, p]) => { const i = byTitle.get(t); if (i === undefined) return []; moved.set(i, root(i)); hang(i, unwind(p)); return [i] }) }; if (kept) tie()
     },
-    /** Hang up a case. With no thread, only mark its two ends. @param {{ nodes: number[], leaps: number[] }[]} next @param {{ title: string, year: number|null }[]} [ends] */
-    show(next, ends = []) {
-      kept = null; clearThreads(); apart(next.map(t => t.nodes)); chosen = -1
+    /** Hang up a case. With no thread, only mark its two ends. With a `hub`, all the threads hang from that one thing, and are looked at together. @param {{ nodes: number[], leaps: number[] }[]} next @param {{ title: string, year: number|null }[]} [ends] @param {{ root: number, back: boolean }|null} [hub] */
+    show(next, ends = [], hub = null) {
+      kept = null; clearThreads(); fan = hub && { ...hub, lit: -1, side: fanOut(next.map(t => t.nodes), hub) }; if (!fan) apart(next.map(t => t.nodes)); chosen = -1
       threads = next.map(t => {
         const at = t.nodes.map(spot), points = curve(at, t.leaps, t.leads); let was = null
         const sides = at.map((p, k) => { const s = fromSide(p, at[k + 1] ? plus(at[k + 1], p, -1) : plus(p, at[k - 1] ?? [1, 0, 0], -1), .3 + .12 * Math.cos(k * 1.7), was); was = s.f; return s.q })
@@ -751,7 +777,7 @@ export function createWorld(canvas, words, { onPoint, onMove, onStar }) {
       best = null; hover = shownPoint = -1; firm = ready ? 2.4 : 10; wake()
     },
     /** The one under the finger. -1 for none. */
-    tug(i) { if (game && game.tug !== i) { game.tug = i; wake() } },
+    tug(i) { if (game && game.tug !== i) { game.tug = i; wake() } if (fan) { const w = i === fan.root ? -1 : threads.findIndex(t => t.nodes.includes(i)); if (w !== fan.lit) { fan.lit = w; wake() } } },
     /** The last stop has been read: stand back, and let the whole thread light up. */
     finish(on, top = coda[0], bottom = coda[1]) { coda = [top, bottom]; if (on === done || filming) return; done = on; if (on) encore = 0; if (on) settle(); wake() },
     /** One picture of the whole case, w by h, drawn into `page`, with the case in `box`. The screen is put back before anyone can see. */

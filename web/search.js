@@ -200,15 +200,16 @@ const before = (ix, i) => { const e = /** @type {Edge} */ (ix.edges[i]), a = ix.
 /**
  * From one thing alone: everything that can come before the first of these links, or after the last, the likeliest to matter first.
  * @param {Index} ix @param {number} root @param {number[]} edges in order of time @param {boolean} back
+ * @param {Set<number>} [not] concepts to keep out of it
  * @returns {{ edge: number, node: number, more: boolean, cost: number }[]} more: whether the thread is known to go on from there
  */
-export function beside(ix, root, edges, back) {
+export function beside(ix, root, edges, back, not) {
   const list = back ? ix.in : ix.out, end = back ? 'from' : 'to', far = (/** @type {number} */ i) => /** @type {Edge} */ (ix.edges[i])[end], join = (/** @type {number} */ i, /** @type {number[]} */ all) => (back ? [i, ...all] : [...all, i])
   const seen = new Set([root, ...edges.map(far)]), next = edges.at(back ? 0 : -1), here = next === undefined ? root : far(next)
   /** @type {Map<number, { edge: number, node: number, more: boolean, cost: number }>} */
   const best = new Map()
   for (const i of list[here] ?? []) {
-    const node = far(i), way = join(i, edges); if (seen.has(node) || (back && !before(ix, i)) || !holds(ix, way)) continue
+    const node = far(i), way = join(i, edges); if (seen.has(node) || not?.has(node) || (back && !before(ix, i)) || !holds(ix, way)) continue
     const e = /** @type {Edge} */ (ix.edges[i]), beyond = next === undefined ? null : /** @type {Edge} */ (ix.edges[next])
     const links = (ix.in[node]?.length ?? 0) + (ix.out[node]?.length ?? 0), more = (list[node] ?? []).some(k => !seen.has(far(k)) && far(k) !== node && (!back || before(ix, k)) && holds(ix, join(k, way)))
     const cost = (back ? stretch(ix, e, null) + (beyond ? stretch(ix, beyond, e) - stretch(ix, beyond, null) : 0) : stretch(ix, e, beyond)) - .05 * Math.log2(1 + links) - (more ? .12 : 0) + ([.3, .15, 0, -.15][e.weight ?? 2] ?? 0) // whoever asks what led to it wants what mattered
@@ -219,12 +220,12 @@ export function beside(ix, root, edges, back) {
 
 /**
  * Follow it for them: from where the thread has got to, the chain that goes furthest without becoming a stretch.
- * @param {Index} ix @param {number} root @param {number[]} edges @param {boolean} back @param {number} [most] links in all @returns {number[]}
+ * @param {Index} ix @param {number} root @param {number[]} edges @param {boolean} back @param {number} [most] links in all @param {Set<number>} [not] concepts to keep out of it @returns {number[]}
  */
-export function furthest(ix, root, edges, back, most = 7) {
+export function furthest(ix, root, edges, back, most = 7, not) {
   let layer = [{ edges, cost: 0 }], best = { edges, worth: Infinity }, other = best
   for (let n = edges.length; n < most && layer.length; n++) {
-    const next = layer.flatMap(l => beside(ix, root, l.edges, back).slice(0, 8).map(c => ({ edges: back ? [c.edge, ...l.edges] : [...l.edges, c.edge], cost: l.cost + c.cost })))
+    const next = layer.flatMap(l => beside(ix, root, l.edges, back, not).slice(0, 8).map(c => ({ edges: back ? [c.edge, ...l.edges] : [...l.edges, c.edge], cost: l.cost + c.cost })))
     layer = next.sort((a, b) => a.cost - b.cost).slice(0, 30)
     // Each link that holds is worth having, so a longer chain wins until its next link costs more than that.
     // It should end at something it led to. What was there already will only do if there is nothing else.
@@ -235,6 +236,28 @@ export function furthest(ix, root, edges, back, most = 7) {
     }
   }
   return best.edges === edges ? other.edges : best.edges
+}
+
+/** Did this hardly matter? Of a link nobody has weighed, one that only contributed is taken not to have. @param {Edge} e */
+const slight = e => (e.weight === undefined ? e.evidence[0]?.relation === 'contributed' : e.weight < 2)
+
+/**
+ * All of it at once: the ways in which one thing came about, or what it set going, each a thread of its own that shares nothing with the others.
+ * @param {Index} ix @param {number} root @param {boolean} back @param {number} [most] threads @param {number} [long] links in each
+ * @returns {number[][]} the links of each in order of time, the one that mattered most first
+ */
+export function strands(ix, root, back, most = 5, long = 4) {
+  // And nothing came of a thing that was there before it.
+  const year = ix.nodes[root]?.year ?? null, older = (/** @type {Node} */ n) => !back && year !== null && n.year !== null && n.year < year - slack(year)
+  const first = beside(ix, root, [], back).filter(c => !older(/** @type {Node} */ (ix.nodes[c.node]))), all = []
+  // Beyond the first link, only things with a date: whatever leads on to climate change or tax tells little of this one.
+  const taken = new Set([...ix.nodes.flatMap((n, i) => (n.kind === 'phenomenon' || older(n) ? [i] : [])), ...first.slice(0, most).map(c => c.node)])
+  for (const c of first.slice(0, most)) {
+    taken.delete(c.node); const way = furthest(ix, root, [c.edge], back, long, taken), out = back ? [...way].reverse() : way, weak = out.findIndex((i, k) => k > 0 && slight(/** @type {Edge} */ (ix.edges[i])))
+    const kept = weak < 0 ? out : out.slice(0, weak), edges = back ? [...kept].reverse() : kept; all.push(edges) // a thread ends before a link that hardly mattered
+    for (const n of along(ix, { edges, leaps: [], cost: 0 })) if (n !== root) taken.add(n)
+  }
+  return all
 }
 
 /**
